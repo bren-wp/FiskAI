@@ -25,6 +25,7 @@ internal fun AccountingOverviewScreen(business:BusinessProfile,onBusy:(Boolean)-
     var from by remember{mutableStateOf(today.take(4)+"-01-01")}
     var until by remember{mutableStateOf(today)}
     var report by remember(business.oib){mutableStateOf<AccountingOverview.Report?>(null)}
+    var demoJournal by remember(business.oib){mutableStateOf<RoomAccountingJournal.Report?>(null)}
     var pendingExport by remember{mutableStateOf<AccountingOverview.Report?>(null)}
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
@@ -44,19 +45,21 @@ internal fun AccountingOverviewScreen(business:BusinessProfile,onBusy:(Boolean)-
     Text("Računovodstveni pregled",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
     if(!validOib(business.oib))Text("Najprije postavite OIB poslovnog subjekta.")
     Panel {
-        OutlinedTextField(from,{from=it.take(10);report=null},label={Text("Od (GGGG-MM-DD)")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(until,{until=it.take(10);report=null},label={Text("Do (GGGG-MM-DD)")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(from,{from=it.take(10);report=null;demoJournal=null},label={Text("Od (GGGG-MM-DD)")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
+        OutlinedTextField(until,{until=it.take(10);report=null;demoJournal=null},label={Text("Do (GGGG-MM-DD)")},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
         Button(enabled=!busy&&validOib(business.oib),onClick={
             val start=from;val end=until;val owner=business.oib
-            report=null;message="";working(true)
+            report=null;demoJournal=null;message="";working(true)
             scope.launch{try{
                 val result=withContext(Dispatchers.IO){runCatching{
                     val period=AccountingOverview.Period(start,end)
                     SecureRecords.withRecordLock {
-                        AccountingOverview.summarize(owner,period,ReceiptStore(context).read(),IncomingInvoiceStore(context).read())
+                        val overview=AccountingOverview.summarize(owner,period,ReceiptStore(context).read(),IncomingInvoiceStore(context).read())
+                        val journal=if(BuildConfig.DEMO_MODE)RoomDemoLedger(context).accounting(owner,period) else null
+                        overview to journal
                     }
                 }}
-                result.onSuccess{report=it}.onFailure{message="Pregled nije dostupan. Provjerite razdoblje i pohranjene evidencije."}
+                result.onSuccess{report=it.first;demoJournal=it.second}.onFailure{message="Pregled nije dostupan. Provjerite razdoblje i pohranjene evidencije."}
             }finally{working(false)}}
         },modifier=Modifier.fillMaxWidth()){Text("Izračunaj pregled")}
     }
@@ -86,6 +89,18 @@ internal fun AccountingOverviewScreen(business:BusinessProfile,onBusy:(Boolean)-
         OutlinedButton(enabled=!busy,onClick={
             pendingExport=r;working(true);export.launch("FiskAI-pregled-"+r.period.from+"-"+r.period.until+".csv")
         },modifier=Modifier.fillMaxWidth()){Text("Izvezi sažetak CSV")}
+    }
+    demoJournal?.let{journal->
+        Panel{
+            fun money(cents:Long)=euro(ReceiptRules.amount(cents))
+            Text("Evidencija izdanih DEMO računa",fontWeight=FontWeight.Bold)
+            Text("Broj računa: "+journal.documents)
+            Text("Osnovica: "+money(journal.net))
+            Text("PDV: "+money(journal.tax))
+            Text("Ukupno: "+money(journal.gross))
+            journal.rates.forEach{rate->Text("Stopa "+rate.rate+" %: "+money(rate.tax))}
+            Text("Testna evidencija; ne predstavlja stvarnu fiskalizaciju ni poreznu obvezu.")
+        }
     }
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(message.isNotEmpty())Text(message)
