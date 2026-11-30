@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/CisEducRequestPreparation.php';
 require_once __DIR__.'/EducInvoiceMath.php';
 require_once __DIR__.'/EducCreditLimits.php';
+require_once __DIR__.'/EducGeneralLedger.php';
 
 /** Bounded, authenticated ledger for a narrow ordinary F1 EDUC invoice profile.
  * Not a production issuance or tax determination engine.
@@ -237,6 +238,8 @@ final class EducBusinessLedger {
             $s->execute([$subject]);
             if($s->fetchColumn()!==false)throw new DomainException('Restored subject cannot issue or import documents.');
             $rows=$this->checkedRows($scope,$storageKey);
+            $general=new EducGeneralLedger($this->db);
+            $accounting=$general->beforePosting($subject,$rows,$storageKey);
             if($allocate){
                 // Validate every field except the number, and bind retries to the original document.
                 $candidate=self::normalize($input+['number'=>'1'],$scope['owner_oib']);
@@ -279,8 +282,10 @@ final class EducBusinessLedger {
             $head=self::headMac($scope,$r['chain_position'],$r['entry_mac'],$mac);
             $s=$this->db->prepare('INSERT INTO educ_business_chain_head(subject_id,chain_position,entry_mac,head_mac) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE chain_position=VALUES(chain_position),entry_mac=VALUES(entry_mac),head_mac=VALUES(head_mac)');
             $s->execute([$subject,$r['chain_position'],$r['entry_mac'],$head]);
+            $entry=['document'=>$doc,'digest'=>$digest,'mac'=>$r['entry_mac'],'keyId'=>$scope['key_id']];
+            $general->post($subject,$rows,$entry,$storageKey,$accounting);
             if(!$batch)$this->db->commit();
-            return ['document'=>$doc,'digest'=>$digest,'mac'=>$r['entry_mac'],'keyId'=>$scope['key_id']];
+            return $entry;
         }catch(Throwable $e){if(!$batch&&$this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
     /** Derive next number from the authenticated history, never from an unverified counter.
