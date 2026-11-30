@@ -100,7 +100,12 @@ internal class RoomDemoLedger(
     }
     fun accounting(owner:String,period:AccountingOverview.Period):RoomAccountingJournal.Report=SecureRecords.withRecordLock {
         ready()
-        RoomAccountingJournal.read(room,secure,owner,period)
+        val sql=db.writableDatabase
+        sql.beginTransaction()
+        try{
+            val result=RoomAccountingJournal.readSettlement(context,db,sql,secure,owner,period)
+            sql.setTransactionSuccessful();result
+        }finally{sql.endTransaction()}
     }
     fun total(row:DemoReceipt):String=DemoLedger(context,db).total(row)
     fun status(id:String):String?=SecureRecords.withRecordLock{ready();dao.entry(id)?.state}

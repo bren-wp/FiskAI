@@ -65,3 +65,7 @@ Koristi postojeću šifriranu bankovnu evidenciju i ne mijenja Room shemu. Ident
 ## DEMO POS
 
 Ne mijenja SQL/Room shemu. Nova snimka sadrži opcionalni posStock popis, a događaji koriste determinističke identitete iz dokumenta i proizvoda. Izvoz i obnova provjeravaju povezane događaje. Ne koristiti stvarne podatke; nije potvrda naplate niti fiskalizacije.
+
+## DEMO računovodstveni promet
+
+Izračun koristi postojeće nepromjenjive šifrirane dokumente, bankovne i gotovinske primitke te potvrđene alokacije. Nema nove sheme, automatskog stvaranja službenih temeljnica, PDV prijava ni promjene iznosa pohranjenih dokumenata. Početno/završno stanje odnosi se samo na lokalne DEMO dokumente i njihove potvrđene alokacije.

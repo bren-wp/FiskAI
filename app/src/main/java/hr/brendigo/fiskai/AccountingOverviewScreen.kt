@@ -98,8 +98,29 @@ internal fun AccountingOverviewScreen(business:BusinessProfile,onBusy:(Boolean)-
             Text("Osnovica: "+money(journal.net))
             Text("PDV: "+money(journal.tax))
             Text("Ukupno: "+money(journal.gross))
-            journal.rates.forEach{rate->Text("Stopa "+rate.rate+" %: "+money(rate.tax))}
+            journal.rates.forEach{rate->Text("Stopa "+rate.rate+" %: osnovica "+money(rate.net)+" · PDV "+money(rate.tax))}
             Text("Testna evidencija; ne predstavlja stvarnu fiskalizaciju ni poreznu obvezu.")
+        }
+    }
+    demoJournal?.posting?.let{posting->
+        fun money(cents:Long)=euro(ReceiptRules.amount(cents))
+        val labels=mapOf("RECEIVABLE" to "Potraživanja","NET_SALES" to "Prihod od prodaje",
+            "OUTPUT_VAT" to "Izlazni PDV","CASH" to "Gotovina","BANK" to "Banka")
+        Panel{
+            Text("DEMO dvojno knjigovodstvo",fontWeight=FontWeight.Bold)
+            Text("Promet duguje: "+money(posting.debit))
+            Text("Promet potražuje: "+money(posting.credit))
+            posting.accounts.forEach{row->
+                Text(labels.getValue(row.code),fontWeight=FontWeight.SemiBold)
+                Text("Duguje: "+money(row.debit)+" · Potražuje: "+money(row.credit))
+            }
+        }
+        Panel{
+            Text("Usklađivanje DEMO potraživanja",fontWeight=FontWeight.Bold)
+            Text("Početno stanje: "+money(posting.openingReceivable))
+            Text("Povezane naplate: "+money(posting.allocated)+" ("+posting.payments+")")
+            Text("Završno stanje: "+money(posting.closingReceivable))
+            Text("Prikazuju se samo potvrđene alokacije. Nepovezani primici ne zatvaraju potraživanje. Radna konta nisu službeni kontni plan.")
         }
     }
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
