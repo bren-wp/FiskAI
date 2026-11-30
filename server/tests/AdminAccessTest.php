@@ -34,4 +34,31 @@ foreach([[$short,'1'],[$badFlag,'1'],[$extra,'1'],[$nested,'1'],[$empty,'1'],[$f
     try{AdminAccess::editor($input,$complete);throw new RuntimeException('Invalid editor accepted.');}
     catch(InvalidArgumentException|JsonException){}
 }
-echo "Admin access, HTTPS, CSRF and publication validation passed.\n";
+$directory=json_encode([
+    ['username'=>'owner','passwordHash'=>$hash,'role'=>'OWNER'],
+    ['username'=>'accountant','passwordHash'=>$hash,'role'=>'ACCOUNTANT'],
+    ['username'=>'publisher','passwordHash'=>$hash,'role'=>'PUBLISHER'],
+    ['username'=>'viewer','passwordHash'=>$hash,'role'=>'VIEWER']
+],JSON_THROW_ON_ERROR);
+$expected=['OWNER'=>[true,true,true,true,true],'ACCOUNTANT'=>[false,false,true,true,false],
+    'PUBLISHER'=>[true,true,false,false,false],'VIEWER'=>[true,false,true,false,false]];
+$permissions=['prices.read','prices.write','accounting.read','accounting.write','accounting.close'];
+$identities=[];
+foreach($expected as $role=>$allowed){
+    $principal=AdminAccess::principal(array_replace($server,['PHP_AUTH_USER'=>strtolower($role)]),'1','operator',$hash,$directory);
+    check($principal['status']===200&&$principal['role']===$role);
+    $identities[]=$principal['identity'];
+    foreach($permissions as $i=>$permission)check(AdminAccess::permits($role,$permission)===$allowed[$i]);
+}
+check(count(array_unique($identities))===4);
+check(AdminAccess::principal($server,'1','operator',$hash,$directory)['status']===401);
+check(AdminAccess::principal($server,'1','operator',$hash,false)['role']==='OWNER');
+check(AdminAccess::principal($server,'1','operator',$hash,'')['status']===404);
+check(AdminAccess::principal($server,'1','operator',$hash,'[]')['status']===404);
+check(AdminAccess::principal($server,'1','operator',$hash,'{}')['status']===404);
+check(AdminAccess::principal($server,'1','operator',$hash,'invalid')['status']===404);
+$duplicate=json_decode($directory,true,8,JSON_THROW_ON_ERROR);$duplicate[]=$duplicate[0];
+check(AdminAccess::principal($server,'1','operator',$hash,json_encode($duplicate))['status']===404);
+check(AdminAccess::principal(array_replace($server,['HTTPS'=>'off','HTTP_X_FORWARDED_PROTO'=>'https']),'1','operator',$hash,$directory)['status']===403);
+check(!AdminAccess::permits('UNKNOWN','prices.read')&&!AdminAccess::permits('OWNER','unknown'));
+echo "Admin access, HTTPS, CSRF, role policy and publication validation passed.\n";

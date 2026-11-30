@@ -1,6 +1,7 @@
 # Promjene
 
 ## 0.1.1 — razvojni preview (versionCode 18)
+- Poslovna web administracija jednog subjekta: odvojeni identiteti, četiri uloge, server-side provjere čitanja, pisanja i zaključavanja, kompatibilan prethodni administratorski račun. Direktorij korisnika konfigurira operator, ne postoji registracija ili multi-tenant CRUD.
 - Automatski DEMO računovodstveni promet: potraživanja, prihod, izlazni PDV, gotovina i banka; potvrđene alokacije zatvaraju potraživanja, izračun početnog i završnog stanja po razdoblju. Jedna SQLite transakcija za provjeru izvora. Radna konta, ne službene porezne knjige.
 - DEMO POS zaključenje: lokalna snimka, outbox i skladišni izlazi u jednoj SQLite transakciji; idempotentan identitet, rollback kod nedovoljnih zaliha i provjera povezanosti pri backupu/restoreu. Nije naplata ili fiskalizacija.
 - Ograničeni retry Gradle dohvaćanja Compose plugina samo kod prepoznatog problema rezolucije; ostali padovi ostaju blokirajući.

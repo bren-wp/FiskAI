@@ -13,6 +13,54 @@ final class AdminAccess {
         $match=password_verify($password,$passwordHash);
         return hash_equals($username,$user)&&$match?200:401;
     }
+    /** Operator-managed, single-merchant role directory. When configured, legacy credentials are disabled.
+     * Password hashes are deployment secrets; no account or credential data is accepted from a request. */
+    public static function principal(array $server,string|false $enabled,string|false $username,string|false $passwordHash,
+        string|false $directory):array {
+        $deny=static fn(int $status):array=>['status'=>$status,'username'=>null,'role'=>null,'identity'=>null];
+        if($directory===false){
+            $status=self::authorize($server,$enabled,$username,$passwordHash);
+            if($status!==200)return $deny($status);
+            return ['status'=>200,'username'=>$username,'role'=>'OWNER',
+                'identity'=>hash('sha256',$username."\0".$passwordHash)];
+        }
+        if($enabled!=='1'||strlen($directory)>65536)return $deny(404);
+        try{$rows=json_decode($directory,true,8,JSON_THROW_ON_ERROR);}
+        catch(JsonException){return $deny(404);}
+        if(!is_array($rows)||!array_is_list($rows)||count($rows)<1||count($rows)>100)return $deny(404);
+        $users=[];$owner=false;
+        foreach($rows as $row){
+            if(!is_array($row)||count($row)!==3||
+                !is_string($row['username']??null)||!preg_match('/\A[A-Za-z0-9_.-]{1,64}\z/D',$row['username'])||
+                !is_string($row['passwordHash']??null)||strlen($row['passwordHash'])>255||
+                !in_array(password_get_info($row['passwordHash'])['algoName'],['bcrypt','argon2id'],true)||
+                !is_string($row['role']??null)||!in_array($row['role'],['OWNER','ACCOUNTANT','PUBLISHER','VIEWER'],true))
+                return $deny(404);
+            $key='u:'.$row['username'];
+            if(isset($users[$key]))return $deny(404);
+            $users[$key]=$row;$owner=$owner||$row['role']==='OWNER';
+        }
+        if(!$owner)return $deny(404);
+        if(!in_array(strtolower((string)($server['HTTPS']??'')),['on','1'],true))return $deny(403);
+        $user=$server['PHP_AUTH_USER']??null;$password=$server['PHP_AUTH_PW']??null;
+        if(!is_string($user)||!is_string($password)||strlen($user)>128||strlen($password)>256)return $deny(401);
+        $entry=$users['u:'.$user]??null;
+        // Perform one password verification even for a missing identity.
+        $fallback=$rows[0]['passwordHash'];
+        $verified=password_verify($password,$entry['passwordHash']??$fallback);
+        if(!$entry||!$verified)return $deny(401);
+        return ['status'=>200,'username'=>$user,'role'=>$entry['role'],
+            'identity'=>hash('sha256',"FISKAI_ADMIN_RBAC_V1\0".$user."\0".$entry['role']."\0".$entry['passwordHash'])];
+    }
+    public static function permits(string $role,string $permission):bool {
+        return in_array($permission,match($role){
+            'OWNER'=>['prices.read','prices.write','accounting.read','accounting.write','accounting.close'],
+            'ACCOUNTANT'=>['accounting.read','accounting.write'],
+            'PUBLISHER'=>['prices.read','prices.write'],
+            'VIEWER'=>['prices.read','accounting.read'],
+            default=>[]
+        },true);
+    }
     public static function csrf(mixed $expected,mixed $provided):bool {
         return is_string($expected)&&is_string($provided)&&preg_match('/\A[0-9a-f]{64}\z/D',$expected)===1&&hash_equals($expected,$provided);
     }

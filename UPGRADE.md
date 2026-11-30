@@ -69,3 +69,7 @@ Ne mijenja SQL/Room shemu. Nova snimka sadrži opcionalni posStock popis, a doga
 ## DEMO računovodstveni promet
 
 Izračun koristi postojeće nepromjenjive šifrirane dokumente, bankovne i gotovinske primitke te potvrđene alokacije. Nema nove sheme, automatskog stvaranja službenih temeljnica, PDV prijava ni promjene iznosa pohranjenih dokumenata. Početno/završno stanje odnosi se samo na lokalne DEMO dokumente i njihove potvrđene alokacije.
+
+## Web administracija — uloge
+
+Postojeće postavke ostaju valjane kada `FISKAI_ADMIN_USERS_JSON` nije postavljen. Za višekorisnički pristup jednog poslovnog subjekta konfigurirajte JSON direktorij prema server/README.md, s jedinstvenim hashiranim lozinkama. Ne postavljajte praznu varijablu; to isključuje pristup. Nema SQL migracije ni promjene korisničkih poslovnih podataka. Tajne čuvajte izvan repozitorija i web root-a.
