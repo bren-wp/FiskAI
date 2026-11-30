@@ -23,4 +23,23 @@ $a->closeThrough($date);rejectWork(fn()=>$a->post(bin2hex(random_bytes(16)),$dat
 ensureWork(!$a->post($id,$date,'Test',$lines));
 ensureWork($a->report($date,$date)['closed']===$date);
 ensureWork($a->post(bin2hex(random_bytes(16)),'2026-01-02','Otvoreno',$lines));
+$report=$a->report('2026-01-02','2026-01-02');
+ensureWork($report['accounts'][0]['opening_debit']===1250);
+ensureWork($report['accounts'][0]['debit']===1250);
+ensureWork($report['accounts'][0]['closing_debit']===2500);
+ensureWork($report['accounts'][1]['opening_credit']===1250);
+ensureWork($report['accounts'][1]['closing_credit']===2500);
+$empty=$a->report('2026-01-03','2026-01-03');
+ensureWork($empty['debit']===0&&count($empty['entries'])===0);
+ensureWork($empty['accounts'][0]['closing_debit']===2500);
+$isolated=$b->report('2026-01-03','2026-01-03');
+ensureWork($isolated['accounts'][0]['opening_debit']===1250);
+$corruptId=bin2hex(random_bytes(16));
+$db->prepare('INSERT INTO work_journal(subject_id,entry_id,posting_date,description,recorded_at) VALUES (?,?,?,?,UTC_TIMESTAMP(6))')->execute(['12345678903',$corruptId,'2026-01-02','Missing lines']);
+try{
+    try{$a->report('2026-01-03','2026-01-03');throw new LogicException('Missing journal was not rejected.');}
+    catch(RuntimeException $e){ensureWork($e->getMessage()==='Invalid stored journal history.');}
+}finally{
+    $db->prepare('DELETE FROM work_journal WHERE subject_id=? AND entry_id=?')->execute(['12345678903',$corruptId]);
+}
 echo "Working accounting: double entry, exact cents, isolation, replay and period lock passed.\n";

@@ -171,11 +171,14 @@ jobs:
             title="FiskAI $version — razvojni preview $code"
             notes="$notes Originalni paket brendinga 01 nedostaje, vizualna prihvatljivost 1:1 i potpuna funkcionalnost modula nisu potvrđene. Ovo nije konačno izdanje v$version."
           fi
-          # Correct the already published preview's classification without touching assets.
-          if gh release view v0.1.1-preview.1 --json isDraft,isPrerelease --jq '(.isDraft == false and .isPrerelease == false)' | grep -qx true; then
-            gh release edit v0.1.1-preview.1 --prerelease --latest=false
-            test "$(gh release view v0.1.1-preview.1 --json isPrerelease --jq .isPrerelease)" = true
-          fi
+          # Correct known development previews without changing tags or assets.
+          for previous in v0.1.1-preview.1 v0.1.1-preview.16 v0.1.1-preview.18; do
+            metadata="$(gh release view "$previous" --json isDraft,isPrerelease)"
+            if jq -e '.isDraft == false and .isPrerelease == false' <<<"$metadata" >/dev/null; then
+              gh release edit "$previous" --prerelease --latest=false
+              test "$(gh release view "$previous" --json isPrerelease --jq .isPrerelease)" = true
+            fi
+          done
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release tag already exists; refusing to overwrite or silently skip."
             exit 1
