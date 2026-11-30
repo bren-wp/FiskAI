@@ -141,11 +141,20 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(row.reference+" · "+euro(ReceiptRules.amount(row.cents)))
                 if(paymentSelection.linked)Text("Naplata je već povezana s DEMO računom.")
-                else Text("Odaberite odgovarajući DEMO račun. Veza je nepromjenjiva i ne šalje podatke Poreznoj upravi.")
+                else {
+                    val exact=choices.count{it.remainingCents==row.cents}
+                    Text("Odaberite odgovarajući DEMO račun. Veza je nepromjenjiva i ne šalje podatke Poreznoj upravi.")
+                    Text(when {
+                        exact>1->"Više računa ima isti preostali iznos. Provjerite broj i kupca."
+                        exact==1->"Jedan račun odgovara preostalim iznosom; provjerite broj i kupca."
+                        else->"Nema točnog podudaranja iznosa; moguća je djelomična naplata."
+                    })
+                }
                 if(choice!=null){
                     Text("Račun "+choice.label,fontWeight=FontWeight.Bold)
                     Text(choice.customer);Text(choice.date)
                     Text("Preostalo za naplatu: "+euro(ReceiptRules.amount(choice.remainingCents)))
+                    if(!paymentSelection.linked)Text(if(choice.remainingCents==row.cents)"Podudaranje iznosa" else "Preostalo nakon povezivanja: "+euro(ReceiptRules.amount(choice.remainingCents-row.cents)))
                     if(choices.size>1)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         TextButton(enabled=!busy&&choiceIndex>0,onClick={choiceIndex--}){Text("Prethodni")}
                         TextButton(enabled=!busy&&choiceIndex<choices.lastIndex,onClick={choiceIndex++}){Text("Sljedeći")}

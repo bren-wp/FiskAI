@@ -49,3 +49,7 @@ Migracija 10 → 11 dodaje zasebnu šifriranu tablicu `legal_decision_ledger`. P
 ## Web editor i preview versionCode 16
 
 Nema novih SQL ili Room migracija. Strukturirani obrazac objavljuje cijelu novu verziju cjenika preko postojećeg transakcijskog postupka. Prije objave provjerite da je unesen cijeli popis; za više od deset stavki koristite JSON unos. Stare verzije ostaju u postojećoj arhivi.
+
+## Workspace backup v6
+
+Ako ulazni račun ima potvrđeni lokalni datum i razlog odbijanja, izvoz koristi format 6. Aplikacija čita formate 1–5, a stara aplikacija mora odbiti v6 kako ne bi izgubila dokaz. Ne spuštajte verziju aplikacije ili ručno mijenjajte format kopije. Nema promjene SQL/Room sheme. Datirano odbijanje nije moguće prepisati ili vratiti u obradu bez budućeg korektivnog postupka. Nije potvrda eIzvještavanja.

@@ -1,5 +1,12 @@
 # Promjene
 
+## 0.1.1 — razvojni preview (versionCode 17)
+- Lokalno evidentiranje stvarnog datuma i razloga odbijanja ulaznog eRačuna, prikaz nominalnog roka i razlikovanje starijih zapisa bez dokaza. Nema službenog slanja.
+- Workspace backup v6 kada postoji dokaz odbijanja; stariji formati ostaju čitljivi, starije aplikacije ne smiju vratiti v6.
+- Prijedlozi DEMO naplate prema točnom preostalom iznosu, upozorenje na višeznačnost, ručna potvrda.
+- AI razgovor s najviše četiri prethodne razmjene, zaseban pristanak na slanje konteksta; privremena povijest bez automatskog slanja poslovne baze.
+- Instrumentacijski testovi lokalnog odbijanja, obnove i AI zahtjeva; CI potvrda je obvezna.
+
 ## 0.1.1 — razvojni preview (versionCode 16)
 - Strukturirani web editor cjenika robe i usluga; postojeća autorizacija, CSRF, verzioniranje i CSV/XML objava ostaju obvezni. Ograničenje obrasca je 10 stavki; veći popisi koriste postojeći JSON unos.
 - Regresijski testovi strukturiranog unosa i Chromium E2E objave; status potvrđuje CI.

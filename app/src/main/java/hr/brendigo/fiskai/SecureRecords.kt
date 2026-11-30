@@ -53,6 +53,9 @@ internal class SecureRecords(
                 if(FiscalCutover.active(sql))root.put("version",3).put("roomOutbox",FiscalCutover.export(context,database,sql,journals))
                 val payments=PaymentPreparationStore.export(context,database,sql,resolver)
                 if(payments.length()>0)root.put("version",5).put("paymentPreparations",payments)
+                // Old readers would discard the optional rejection evidence. Use an explicit new backup version.
+                val incoming=records.getJSONArray("fiskai_incoming/invoices")
+                if((0 until incoming.length()).any{incoming.getJSONObject(it).has("rejection")})root.put("version",6)
                 val result=root.toString()
                 require(result.toByteArray(Charsets.UTF_8).size<=PortableBackup.MAX_PLAINTEXT)
                 sql.setTransactionSuccessful()
@@ -64,11 +67,21 @@ internal class SecureRecords(
         internal fun restoreWorkspace(context:Context,json:String,database:RecordDatabase=RecordDatabase.shared(context),resolver:HistoricalLegalDecisionResolver?=null) = synchronized(lock) {
             val root=org.json.JSONObject(json)
             val version=root.getInt("version")
-            require(version in 1..5 && root.getBoolean("demo")==BuildConfig.DEMO_MODE)
-            val expected=when(version){1->setOf("version","demo","records");2->setOf("version","demo","records","journals");3->setOf("version","demo","records","journals","roomOutbox");else->setOf("version","demo","records","journals","roomOutbox","paymentPreparations")}
+            require(version in 1..6 && root.getBoolean("demo")==BuildConfig.DEMO_MODE)
+            val expected=when(version){
+                1->setOf("version","demo","records")
+                2->setOf("version","demo","records","journals")
+                3->setOf("version","demo","records","journals","roomOutbox")
+                4,5->setOf("version","demo","records","journals","roomOutbox","paymentPreparations")
+                else->setOf("version","demo","records","journals")+
+                    (if(root.has("roomOutbox"))setOf("roomOutbox") else emptySet())+
+                    (if(root.has("paymentPreparations"))setOf("paymentPreparations") else emptySet())
+            }
             require(root.keys().asSequence().toSet()==expected)
-            val queues=if(version>=3)root.getJSONObject("roomOutbox") else org.json.JSONObject()
-            val payments=if(version>=4)root.getJSONArray("paymentPreparations").also{require(BuildConfig.DEMO_MODE && it.length() in 1..ReceiptRules.MAX_ROWS)} else null
+            val hasQueues=root.has("roomOutbox")
+            require(!root.has("paymentPreparations")||hasQueues)
+            val queues=if(hasQueues)root.getJSONObject("roomOutbox") else org.json.JSONObject()
+            val payments=if(root.has("paymentPreparations"))root.getJSONArray("paymentPreparations").also{require(BuildConfig.DEMO_MODE && it.length() in 1..ReceiptRules.MAX_ROWS)} else null
             val ledger=LedgerBackup(context,database)
             val journals=if(version>=2)root.getJSONObject("journals").also(ledger::validate) else null
             val payload=root.getJSONObject("records")
@@ -76,6 +89,9 @@ internal class SecureRecords(
             if(!payload.has("fiskai_incoming/invoices"))payload.put("fiskai_incoming/invoices",org.json.JSONArray())
             for(key in listOf(ReceiptStore.BANK,ReceiptStore.EVENTS))if(!payload.has(key))payload.put(key,org.json.JSONArray())
             require(payload.keys().asSequence().toSet()==backupRecords.map { it.id }.toSet())
+            val rejectionRows=payload.getJSONArray("fiskai_incoming/invoices")
+            val hasRejection=(0 until rejectionRows.length()).any{rejectionRows.getJSONObject(it).has("rejection")}
+            require((version==6)==hasRejection)
             ReceiptStore.validate(payload.getJSONArray(ReceiptStore.BANK),payload.getJSONArray(ReceiptStore.EVENTS))
             val incoming=backupRecords.map { item ->
                 val value=payload.get(item.id)
@@ -109,7 +125,7 @@ internal class SecureRecords(
                 IncomingInvoiceStore.restoreArray(context,database,sql,payload.getJSONArray("fiskai_incoming/invoices"))
                 ReceiptStore.restore(context,database,sql,payload.getJSONArray(ReceiptStore.BANK),payload.getJSONArray(ReceiptStore.EVENTS))
                 if(journals!=null)ledger.restore(sql,journals)
-                if(version>=3||FiscalCutover.active(sql))FiscalCutover.populate(context,database,sql,queues)
+                if(hasQueues||FiscalCutover.active(sql))FiscalCutover.populate(context,database,sql,queues)
                 if(payments!=null)PaymentPreparationStore.restore(context,database,sql,payments,legacyFull=version==4,resolver=resolver)
                 sql.setTransactionSuccessful()
             } finally { sql.endTransaction() }

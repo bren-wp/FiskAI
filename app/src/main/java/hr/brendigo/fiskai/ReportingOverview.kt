@@ -6,7 +6,9 @@ import java.util.UUID
 /** Aggregates only verified payment preparations; never creates submission status. */
 internal object ReportingOverview {
     data class Month(val deadline:String,val count:Int,val cents:Long)
-    data class Report(val payments:Int,val totalCents:Long,val pastDue:Int,val rejected:Int,val months:List<Month>)
+    data class Rejection(val number:String,val date:String,val nominalDeadline:String?)
+    data class Report(val payments:Int,val totalCents:Long,val pastDue:Int,val rejected:Int,val months:List<Month>,
+        val rejections:List<Rejection>)
     fun build(owner:String,today:String,events:List<JSONObject>,invoices:List<IncomingInvoice>):Report {
         require(validOib(owner));ReceiptRules.date(today)
         require(events.size<=ReceiptRules.MAX_ROWS&&invoices.size<=1000)
@@ -32,6 +34,11 @@ internal object ReportingOverview {
         }
         val own=invoices.filter{it.buyerOib==owner}
         require(own.map{it.key}.distinct().size==own.size)
-        return Report(events.size,total,past,own.count{it.status=="REJECTED"},months.map{(date,value)->Month(date,value.first,value.second)})
+        val rejected=own.filter{it.status=="REJECTED"}
+        val evidence=rejected.mapNotNull{invoice->invoice.rejection?.let{
+            it.validate(invoice.date)
+            Rejection(invoice.number,it.date,FiscalReportingRules.deadline(FiscalReportingRules.Event.REJECTION,it.date).date)
+        }}.sortedWith(compareBy<Rejection>{it.date}.thenBy{it.number})
+        return Report(events.size,total,past,rejected.size,months.map{(date,value)->Month(date,value.first,value.second)},evidence)
     }
 }

@@ -49,7 +49,12 @@ internal fun FiscalReportingScreen(business:BusinessProfile,onNavigate:(String)-
             Panel{
                 Text("Odbijanje ulaznih računa",fontWeight=FontWeight.Bold)
                 Text("Lokalno označeni kao odbijeni: "+report.rejected)
-                Text("Datum stvarnog odbijanja i potvrda slanja nisu evidentirani. Rok se ne izvodi iz datuma izdavanja računa.")
+                Text("Evidentirani datumi odbijanja: "+report.rejections.size)
+                Text("Bez evidentiranog datuma: "+(report.rejected-report.rejections.size))
+                report.rejections.forEach{row->
+                    Text(row.number+" · "+row.date+" · "+(row.nominalDeadline?.let{"Nominalni rok "+it}?:"Potrebna provjera propisa"))
+                }
+                Text("Potvrda slanja nije evidentirana. Rok se ne izvodi iz datuma izdavanja računa.")
                 OutlinedButton(onClick={onNavigate("eRačuni")},modifier=Modifier.fillMaxWidth()){Text("Otvori ulazne račune")}
             }
             Panel{

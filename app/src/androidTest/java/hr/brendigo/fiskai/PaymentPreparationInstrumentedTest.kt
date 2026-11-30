@@ -85,6 +85,7 @@ class PaymentPreparationInstrumentedTest {
             assertTrue(receipts.cash(business,"TEST-4",date,"11.50","Završna naplata"))
             val finalPayment=receipts.read().receipts.single{it.reference=="TEST-4"}
             assertEquals(1150L,receipts.demoPaymentSelection(finalPayment.id).choices.single().remainingCents)
+            assertEquals(second,receipts.demoPaymentSelection(finalPayment.id).choices.first().id)
             val finalEvent=receipts.prepareDemoPayment(finalPayment.id,second)
             assertEquals(0L,receipts.demoPaymentSelection(finalPayment.id).choices.single().remainingCents)
             val syncEvents=receipts.demoSyncEvents(business)
