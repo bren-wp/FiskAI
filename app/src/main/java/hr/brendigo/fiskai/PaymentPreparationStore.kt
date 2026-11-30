@@ -161,8 +161,12 @@ internal object PaymentPreparationStore {
                     } catch(_:IllegalArgumentException){null} catch(_:org.json.JSONException){null}
                 }
             }
+            // Exact outstanding amount first; never auto-link or resolve ambiguous matches.
+            val ranked=if(linked!=null)choices else choices.sortedWith(
+                compareByDescending<Choice>{it.remainingCents==receipt.cents}
+                    .thenByDescending{it.date}.thenBy{it.id})
             sql.setTransactionSuccessful()
-            Selection(choices,linked!=null)
+            Selection(ranked,linked!=null)
         }finally{sql.endTransaction()}
     }
 

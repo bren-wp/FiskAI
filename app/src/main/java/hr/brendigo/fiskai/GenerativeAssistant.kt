@@ -16,13 +16,21 @@ internal object GenerativeAssistant {
         require(uri.port in setOf(-1,443)&&uri.rawPath=="/v1/chat/completions")
         return uri
     }
-    fun request(model:String,question:String):JSONObject {
+    data class Turn(val question:String,val answer:String)
+    const val MAX_TURNS=4
+    fun request(model:String,question:String,history:List<Turn> = emptyList()):JSONObject {
         require(model.matches(Regex("[A-Za-z0-9._:/-]{1,128}")))
         require(question.isNotBlank()&&question.length<=4000)
-        return JSONObject().put("model",model).put("stream",false).put("max_tokens",600)
-            .put("messages",JSONArray()
-                .put(JSONObject().put("role","system").put("content","Odgovaraj na hrvatskom. Pruži informativnu pomoć za poslovanje. Ne tvrdi da je izvršena fiskalizacija, knjiženje ili zakonska provjera. Ne izmišljaj pravne izvore. Ne traži vjerodajnice ili osobne podatke."))
-                .put(JSONObject().put("role","user").put("content",question)))
+        require(history.size<=MAX_TURNS)
+        val messages=JSONArray().put(JSONObject().put("role","system").put("content","Odgovaraj na hrvatskom. Pruži informativnu pomoć za poslovanje. Ne tvrdi da je izvršena fiskalizacija, knjiženje ili zakonska provjera. Ne izmišljaj pravne izvore. Ne traži vjerodajnice ili osobne podatke."))
+        for(turn in history){
+            require(turn.question.isNotBlank()&&turn.question.length<=4000&&turn.answer.isNotBlank()&&turn.answer.length<=24000)
+            messages.put(JSONObject().put("role","user").put("content",turn.question))
+            messages.put(JSONObject().put("role","assistant").put("content",turn.answer))
+        }
+        messages.put(JSONObject().put("role","user").put("content",question))
+        return JSONObject().put("model",model).put("stream",false).put("max_tokens",600).put("messages",messages)
+            .also{require(it.toString().toByteArray(Charsets.UTF_8).size<=512*1024)}
     }
     fun answer(response:JSONObject):String {
         val choices=response.getJSONArray("choices")
@@ -31,9 +39,9 @@ internal object GenerativeAssistant {
         require(message.getString("role")=="assistant"&&!message.has("tool_calls"))
         return message.getString("content").trim().also{require(it.isNotBlank()&&it.length<=24000)}
     }
-    fun generate(url:String,model:String,token:String,question:String):String {
+    fun generate(url:String,model:String,token:String,question:String,history:List<Turn> = emptyList()):String {
         require(token.isEmpty()||token.matches(Regex("[!-~]{1,512}")))
-        val body=request(model,question).toString().toByteArray(Charsets.UTF_8)
+        val body=request(model,question,history).toString().toByteArray(Charsets.UTF_8)
         val conn=endpoint(url).toURL().openConnection(Proxy.NO_PROXY) as HttpsURLConnection
         try{
             conn.instanceFollowRedirects=false

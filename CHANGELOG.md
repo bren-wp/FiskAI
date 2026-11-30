@@ -1,5 +1,24 @@
 # Promjene
 
+## 0.1.1 — razvojni preview (versionCode 18)
+- Poslovna web administracija jednog subjekta: odvojeni identiteti, četiri uloge, server-side provjere čitanja, pisanja i zaključavanja, kompatibilan prethodni administratorski račun. Direktorij korisnika konfigurira operator, ne postoji registracija ili multi-tenant CRUD.
+- Automatski DEMO računovodstveni promet: potraživanja, prihod, izlazni PDV, gotovina i banka; potvrđene alokacije zatvaraju potraživanja, izračun početnog i završnog stanja po razdoblju. Jedna SQLite transakcija za provjeru izvora. Radna konta, ne službene porezne knjige.
+- DEMO POS zaključenje: lokalna snimka, outbox i skladišni izlazi u jednoj SQLite transakciji; idempotentan identitet, rollback kod nedovoljnih zaliha i provjera povezanosti pri backupu/restoreu. Nije naplata ili fiskalizacija.
+- Ograničeni retry Gradle dohvaćanja Compose plugina samo kod prepoznatog problema rezolucije; ostali padovi ostaju blokirajući.
+- Ograničeni CAMT.053.001.08 XML uvoz knjiženih EUR stavaka, zajednička deduplikacija s CSV-om po bankovnoj referenci, odbijanje storna i grupiranih stavaka, ručna potvrda primitka.
+- Regresijski testovi CAMT uvoza i konflikata identiteta.
+- Radno web računovodstvo: ručni kontni plan, uravnotežene temeljnice, dnevnik knjiženja, promet konta, lokalno zaključavanje razdoblja i izolacija OIB-a.
+- Nedestruktivna SQL migracija 017, uključivanje novih tablica u šifrirani server backup i blokada upisa nakon obnove.
+- MySQL/MariaDB i Chromium E2E regresije; rezultati ovise o CI.
+- Ovo nije službeni kontni plan, porezna knjiga ili produkcijsko povezivanje fiskalizacije.
+
+## 0.1.1 — razvojni preview (versionCode 17)
+- Lokalno evidentiranje stvarnog datuma i razloga odbijanja ulaznog eRačuna, prikaz nominalnog roka i razlikovanje starijih zapisa bez dokaza. Nema službenog slanja.
+- Workspace backup v6 kada postoji dokaz odbijanja; stariji formati ostaju čitljivi, starije aplikacije ne smiju vratiti v6.
+- Prijedlozi DEMO naplate prema točnom preostalom iznosu, upozorenje na višeznačnost, ručna potvrda.
+- AI razgovor s najviše četiri prethodne razmjene, zaseban pristanak na slanje konteksta; privremena povijest bez automatskog slanja poslovne baze.
+- Instrumentacijski testovi lokalnog odbijanja, obnove i AI zahtjeva; CI potvrda je obvezna.
+
 ## 0.1.1 — razvojni preview (versionCode 16)
 - Strukturirani web editor cjenika robe i usluga; postojeća autorizacija, CSRF, verzioniranje i CSV/XML objava ostaju obvezni. Ograničenje obrasca je 10 stavki; veći popisi koriste postojeći JSON unos.
 - Regresijski testovi strukturiranog unosa i Chromium E2E objave; status potvrđuje CI.

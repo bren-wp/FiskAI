@@ -73,8 +73,10 @@ def main():
             "if($path==='/')$path='/index.php';\n"+
             "if(!in_array($path,['/index.php','/admin.php','/api.php'],true)){http_response_code(404);return true;}\n"+
             "require $root.$path;\n",encoding="utf-8")
-        env=dict(os.environ,FISKAI_ADMIN_ENABLED="1",FISKAI_ADMIN_USERNAME=user,FISKAI_ADMIN_PASSWORD_HASH=password_hash,
-            FISKAI_SERVER_RECOVERY_MODE="0")
+        directory=json.dumps([{"username":name,"passwordHash":password_hash,"role":role}
+            for name,role in [(user,"OWNER"),("fixture-accountant","ACCOUNTANT"),("fixture-publisher","PUBLISHER"),("fixture-viewer","VIEWER")]])
+        env=dict(os.environ,FISKAI_ADMIN_USERS_JSON=directory,FISKAI_ADMIN_ENABLED="1",FISKAI_ADMIN_USERNAME=user,FISKAI_ADMIN_PASSWORD_HASH=password_hash,
+            FISKAI_SERVER_RECOVERY_MODE="0",FISKAI_WORK_ACCOUNTING_ENABLED="1",FISKAI_WORK_ACCOUNTING_OIB="12345678903")
         php_port=port();driver_port=port();php=None;browser=None;server=None;thread=None;session=None
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         def wd(method,path,value=None):
@@ -126,6 +128,27 @@ def main():
             check_status(urllib.request.Request(base+"/admin.php"),401)
             check_status(urllib.request.Request(base+"/admin.php",data=b"csrf=invalid&publication=%7B%7D",
                 headers={"Authorization":auth,"Content-Type":"application/x-www-form-urlencoded"}),403)
+            def role_request(name,path,fields=None,cookie=None):
+                headers={"Authorization":"Basic "+base64.b64encode((name+":"+password).encode()).decode()}
+                if cookie:headers["Cookie"]=cookie
+                data=None if fields is None else urllib.parse.urlencode(fields).encode()
+                if data is not None:headers["Content-Type"]="application/x-www-form-urlencoded"
+                return urllib.request.Request(base+path,data=data,headers=headers)
+            accounting="/admin.php?section=accounting"
+            check_status(role_request("fixture-publisher",accounting),403)
+            check_status(role_request("fixture-accountant","/admin.php",{"csrf":"invalid","publication":"{}"}),403)
+            check_status(role_request("fixture-viewer","/admin.php",{"csrf":"invalid","publication":"{}"}),403)
+            check_status(role_request("fixture-viewer",accounting,{"csrf":"invalid","work_action":"entry"}),403)
+            with tls.open(role_request("fixture-viewer",accounting),timeout=15) as result:
+                html=result.read().decode()
+                assert "Bruto bilanca" in html and 'name="work_action"' not in html
+            with tls.open(role_request("fixture-accountant",accounting),timeout=15) as result:
+                html=result.read().decode()
+                assert 'name="work_action" value="account"' in html and 'name="work_action" value="close"' not in html
+                cookie=result.headers["Set-Cookie"].split(";",1)[0]
+                import re
+                csrf=re.search(r'name="csrf" value="([0-9a-f]{64})"',html).group(1)
+            check_status(role_request("fixture-accountant",accounting,{"csrf":csrf,"work_action":"close","closed_through":"2026-01-01","confirm":"1"},cookie),403)
             browser=subprocess.Popen([driver,f"--port={driver_port}","--allowed-ips=127.0.0.1"],
                 stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             wait_port(browser,driver_port)
@@ -158,6 +181,19 @@ def main():
             eventually(lambda:"VISUAL_FIXTURE" in body() and ("Objavljena je verzija" in body() or "Cjenik je već objavljen" in body()))
             script("document.querySelector('#editor-USLUGE').closest('details').open=true;")
             capture("admin","01-cjenici.png")
+            page("/admin.php?section=accounting")
+            eventually(lambda:"Radno računovodstvo" in body() and "Kontni plan" in body())
+            for code,name in [("3000","Testno konto A"),("4000","Testno konto B")]:
+                script("""const f=document.querySelector('input[value="account"]').form;
+                    f.elements.namedItem('code').value=arguments[0];
+                    f.elements.namedItem('name').value=arguments[1];f.requestSubmit();""",[code,name])
+                eventually(lambda:"Konto je spremljen" in body())
+            script("""const f=document.querySelector('#work-entry');
+                for(const [name,value] of Object.entries(arguments[0]))f.elements.namedItem(name).value=value;
+                f.requestSubmit();""",[{"description":"Browser test temeljnica","lines[0][account]":"3000",
+                    "lines[0][debit]":"20.00","lines[1][account]":"4000","lines[1][credit]":"20.00"}])
+            eventually(lambda:"Temeljnica je spremljena" in body() and "Browser test temeljnica" in body())
+            capture("admin","02-racunovodstvo.png")
             command("POST","/goog/cdp/execute",{"cmd":"Network.setExtraHTTPHeaders","params":{"headers":{}}})
             page("/");eventually(lambda:"Javni cjenici i arhiva" in body() and "UI_FIXTURE" in body())
             capture("web","01-pocetna.png")

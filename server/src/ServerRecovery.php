@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Bounded logical archive of all application data tables in migrations 001–016.
+/** Bounded logical archive of all application data tables in migrations 001–017.
  * No SQL from archives is executed. Restore only to a freshly migrated isolated database.
  * Database accounts, external storage, keys, grants and physical binlogs are not included.
  */
@@ -25,7 +25,9 @@ final class ServerRecovery {
         'cis_educ_dispatch_audit'=>['message_id','event_type'],
         'educ_general_ledger'=>['subject_id'],
         'educ_accounting_closure_state'=>['subject_id'],
-        'educ_vat_journal'=>['subject_id']
+        'educ_vat_journal'=>['subject_id'],
+        'work_accounting_subject'=>['subject_id'],'work_account'=>['subject_id','code'],
+        'work_journal'=>['subject_id','entry_id'],'work_journal_line'=>['subject_id','entry_id','line_no']
     ];
     public function __construct(private PDO $db) {
         if(PHP_SAPI!=='cli')throw new LogicException('CLI only.');
@@ -124,11 +126,14 @@ final class ServerRecovery {
             $manifest=$this->manifest();
             // Exact append-only historical manifests; no arbitrary schema downgrade.
             $accepted=false;
-            foreach([[],['016_educ_vat_journal.sql'=>'educ_vat_journal'],
-                ['016_educ_vat_journal.sql'=>'educ_vat_journal','015_accounting_closure_state.sql'=>'educ_accounting_closure_state'],
-                ['016_educ_vat_journal.sql'=>'educ_vat_journal','015_accounting_closure_state.sql'=>'educ_accounting_closure_state','014_educ_general_ledger.sql'=>'educ_general_ledger']] as $missing){
-                $oldManifest=$manifest;$oldColumns=$columns;
-                foreach($missing as $migration=>$table){unset($oldManifest[$migration],$oldColumns[$table]);}
+            $missing=[];
+            $history=[[],['017_working_accounting.sql'=>['work_accounting_subject','work_account','work_journal','work_journal_line']],
+                ['016_educ_vat_journal.sql'=>['educ_vat_journal']],
+                ['015_accounting_closure_state.sql'=>['educ_accounting_closure_state']],
+                ['014_educ_general_ledger.sql'=>['educ_general_ledger']]];
+            foreach($history as $step){
+                $missing+=$step;$oldManifest=$manifest;$oldColumns=$columns;
+                foreach($missing as $migration=>$tables){unset($oldManifest[$migration]);foreach($tables as $table)unset($oldColumns[$table]);}
                 if($root['migrations']!==$oldManifest||$root['columns']!==$oldColumns||array_keys($root['tables'])!==array_keys($oldColumns))continue;
                 // Preserve table ordering for exact post-restore snapshot comparison.
                 foreach(array_keys($columns) as $table)if(!array_key_exists($table,$root['tables']))$root['tables'][$table]=[];
@@ -158,6 +163,7 @@ final class ServerRecovery {
             }
             if($this->snapshot($columns)!==$root['tables'])throw new RuntimeException('Restored data differs from authenticated snapshot.');
             // Credentials and in-flight requests from an old snapshot must never be reused.
+            $this->db->exec("UPDATE work_accounting_subject SET recovery_hold=1");
             $this->db->exec("UPDATE demo_sync_device SET revoked_at=COALESCE(revoked_at,UTC_TIMESTAMP(6))");
             $this->db->exec("UPDATE demo_sync_device_proof SET nonce=NULL,token_sha256=NULL,expires_at=NULL");
             $this->db->exec("UPDATE fiscal_event_outbox SET state='UNCERTAIN',updated_at=UTC_TIMESTAMP(6)");

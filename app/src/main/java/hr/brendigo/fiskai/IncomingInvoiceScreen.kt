@@ -30,6 +30,9 @@ internal fun IncomingInvoiceScreen(business:BusinessProfile,drafts:List<Draft>,o
     var filter by remember{mutableStateOf<String?>(null)}
     var filterOpen by remember{mutableStateOf(false)}
     var selected by remember{mutableStateOf<IncomingInvoice?>(null)}
+    val today=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).apply{timeZone=java.util.TimeZone.getTimeZone("Europe/Zagreb")}.format(java.util.Date())
+    var rejectionDate by remember{mutableStateOf("")}
+    var rejectionReason by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(true)}
     var message by remember{mutableStateOf("")}
     fun working(value:Boolean){busy=value;onBusy(value)}
@@ -88,7 +91,7 @@ internal fun IncomingInvoiceScreen(business:BusinessProfile,drafts:List<Draft>,o
         val shown=own.filter{(filter==null||it.status==filter)&&listOf(it.supplier,it.number,it.supplierOib).any{v->v.contains(query.trim(),true)}}.sortedByDescending{it.date}
         if(shown.isEmpty())Text("Nema ulaznih računa za prikaz.")
         shown.forEach{r->
-            OutlinedCard(onClick={selected=r},modifier=Modifier.fillMaxWidth()){
+            OutlinedCard(onClick={selected=r;rejectionDate=r.rejection?.date?:"";rejectionReason=r.rejection?.reason?:""},modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Box(Modifier.size(38.dp).background(Color(0xFFE5F0FF),RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){Text("▤",color=Color(0xFF005BEA),fontSize=22.sp)}
                     Column(Modifier.weight(1f)){
@@ -119,13 +122,31 @@ internal fun IncomingInvoiceScreen(business:BusinessProfile,drafts:List<Draft>,o
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text("OIB: "+r.supplierOib);Text("Račun: "+r.number);Text("Datum: "+r.date);Text(euro(r.amount))
                 Text("Lokalna obrada",fontWeight=FontWeight.Bold)
-                labels.forEach{(state,label)->OutlinedButton(enabled=!busy,onClick={
+                if(r.rejection!=null){
+                    Text("Evidentirani datum odbijanja: "+r.rejection.date)
+                    Text(r.rejection.reason)
+                    Text("Ispravak zahtijeva zaseban korektivni postupak. Predaja nije potvrđena.")
+                }else{
+                labels.filterKeys{it!="REJECTED"}.forEach{(state,label)->OutlinedButton(enabled=!busy,onClick={
                     working(true)
                     scope.launch{try{
                         val result=withContext(Dispatchers.IO){runCatching{store.review(r.key,state);store.read()}}
                         result.onSuccess{rows=it;selected=null}.onFailure{message="Promjena statusa nije spremljena.";selected=null}
                     }finally{working(false)}}
                 },modifier=Modifier.fillMaxWidth()){Text(label)}}
+                OutlinedTextField(rejectionDate,{rejectionDate=it.take(10)},label={Text("Stvarni datum odbijanja (GGGG-MM-DD)")},singleLine=true)
+                OutlinedTextField(rejectionReason,{rejectionReason=it.take(512)},label={Text("Razlog odbijanja")})
+                Text("Potvrdite samo stvarno odbijanje. Zapis se ne šalje Poreznoj upravi i ne može se prepisati.")
+                OutlinedButton(enabled=!busy&&rejectionDate.length==10&&rejectionReason.isNotBlank()&&r.buyerOib==business.oib,onClick={
+                    val day=rejectionDate;val reason=rejectionReason
+                    working(true)
+                    scope.launch{try{
+                        val result=withContext(Dispatchers.IO){runCatching{store.reject(r.key,business.oib,day,reason,today);store.read()}}
+                        result.onSuccess{rows=it;selected=null;message="Odbijanje je lokalno evidentirano."}
+                            .onFailure{message="Odbijanje nije spremljeno. Provjerite datum i razlog.";selected=null}
+                    }finally{working(false)}}
+                },modifier=Modifier.fillMaxWidth()){Text("Evidentiraj odbijanje")}
+                }
             }
         },confirmButton={TextButton(onClick={selected=null}){Text("Zatvori")}})
     }

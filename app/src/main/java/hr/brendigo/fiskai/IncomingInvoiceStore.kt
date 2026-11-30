@@ -14,7 +14,15 @@ import java.util.Locale
 import java.util.TimeZone
 
 internal data class IncomingInvoice(val key:String,val supplier:String,val supplierOib:String,
-    val buyerOib:String,val number:String,val date:String,val amount:BigDecimal,val digest:String,val status:String,val xml:String)
+    val buyerOib:String,val number:String,val date:String,val amount:BigDecimal,val digest:String,val status:String,val xml:String,
+    val rejection:IncomingRejection?=null)
+
+internal data class IncomingRejection(val date:String,val reason:String) {
+    fun validate(invoiceDate:String) {
+        ReceiptRules.date(date);require(date>=invoiceDate)
+        require(ReceiptRules.text(reason,512)==reason)
+    }
+}
 
 internal object IncomingUbl {
     const val MAX=512*1024
@@ -93,13 +101,19 @@ internal class IncomingInvoiceStore(
                 require(parsed.key==j.getString("key")&&parsed.digest==j.getString("digest"))
                 val status=j.getString("status")
                 require(status in setOf("RECEIVED","REVIEW","REJECTED"))
-                parsed.copy(status=status)
+                val rejection=if(j.has("rejection")){
+                    val evidence=j.getJSONObject("rejection")
+                    require(evidence.keys().asSequence().toSet()==setOf("date","reason")&&status=="REJECTED")
+                    IncomingRejection(evidence.getString("date"),evidence.getString("reason")).also{it.validate(parsed.date)}
+                }else null
+                parsed.copy(status=status,rejection=rejection)
             }
             require(rows.map{it.key}.distinct().size==rows.size)
             return rows
         }
         private fun encodeOne(row:IncomingInvoice)=JSONObject().put("key",row.key).put("buyerOib",row.buyerOib)
             .put("digest",row.digest).put("status",row.status).put("xml",row.xml)
+            .apply{row.rejection?.let{put("rejection",JSONObject().put("date",it.date).put("reason",it.reason))}}
         fun encode(rows:List<IncomingInvoice>)=JSONArray().apply{rows.forEach{put(encodeOne(it))}}
         private fun active(sql:android.database.sqlite.SQLiteDatabase)=sql.rawQuery("SELECT 1 FROM incoming_cutover WHERE id=1",null).use{it.moveToFirst()}
         private fun readSql(context:Context,db:RecordDatabase,sql:android.database.sqlite.SQLiteDatabase):List<IncomingInvoice>{
@@ -180,7 +194,28 @@ internal class IncomingInvoiceStore(
         ready()
         val dao=room.incoming()
         val row=requireNotNull(dao.find(key))
-        val next=fromRow(row).copy(status=state)
-        check(dao.update(key,row.payload,secure.sealSnapshot(key,encodeOne(next).toString()))==1)
+        val current=fromRow(row)
+        require(current.rejection==null||state=="REJECTED"){"Dated rejection requires a correction workflow"}
+        if(current.status!=state){
+            val next=current.copy(status=state)
+            check(dao.update(key,row.payload,secure.sealSnapshot(key,encodeOne(next).toString()))==1)
+        }
+    }
+
+    /** Operator-confirmed local business event; not evidence of delivery to the tax authority. */
+    fun reject(key:String,owner:String,date:String,reason:String,today:String)=SecureRecords.withRecordLock {
+        require(validOib(owner));ReceiptRules.date(today);require(date<=today)
+        ready()
+        val dao=room.incoming();val row=requireNotNull(dao.find(key));val current=fromRow(row)
+        require(current.buyerOib==owner)
+        val evidence=IncomingRejection(date,ReceiptRules.text(reason,512)).also{it.validate(current.date)}
+        if(current.rejection!=null){
+            require(current.rejection==evidence){"Conflicting rejection evidence"}
+        }else{
+            val next=current.copy(status="REJECTED",rejection=evidence)
+            val all=dao.all().map{if(it.id==key)next else fromRow(it)}
+            require(encode(all).toString().toByteArray(Charsets.UTF_8).size<=MAX_STORE)
+            check(dao.update(key,row.payload,secure.sealSnapshot(key,encodeOne(next).toString()))==1)
+        }
     }
 }

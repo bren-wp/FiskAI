@@ -191,7 +191,7 @@ private fun FiskApp(store: DraftStore, directory: DirectoryStore, businessStore:
                 page == "Platni kodovi" -> PaymentCodesScreen(business)
                 page == "Sigurnosna kopija" -> WorkspaceBackupScreen({ backupBusy=it },onRestored)
                 page == "Skladište" -> InventoryScreen(products.filter { !it.service && !it.archived })
-                page == "POS blagajna" -> PosDraftScreen(products.filterNot { it.archived }, contacts.filterNot { it.supplier }) { draft ->
+                page == "POS blagajna" -> PosDraftScreen(products.filterNot { it.archived }, contacts.filterNot { it.supplier },business,fiscalStore) { draft ->
                     val updated=items+draft
                     store.save(updated).also { if(it) { items=updated;page="Računi" } }
                 }

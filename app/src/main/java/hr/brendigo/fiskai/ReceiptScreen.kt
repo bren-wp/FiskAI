@@ -75,10 +75,12 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
             }finally{working(false)}}
         }
     }
+    var camtImport by remember{mutableStateOf(false)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri==null)working(false) else perform{
             val bytes=context.contentResolver.openInputStream(uri)?.use(ReceiptRules::read)?:error("Missing file")
-            "Uvezeno novih stavaka: "+store.importCsv(bytes,business)
+            val imported=if(camtImport)store.importCamt(bytes,business) else store.importCsv(bytes,business)
+            "Uvezeno novih stavaka: "+imported
         }
     }
     LaunchedEffect(store){working(true);try{
@@ -93,8 +95,12 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
         Panel{
             Text("Uvoz CSV izvoda",fontWeight=FontWeight.Bold)
             Text("UTF-8; zaglavlje: id;datum;iban;iznos;valuta;opis. Datum GGGG-MM-DD, valuta EUR, stabilni ID bankovne transakcije. Izvoz drugih formata nije automatski prepoznat.")
-            Button(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={working(true);picker.launch(arrayOf("text/csv","text/plain","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CSV")}
+            Button(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={camtImport=false;working(true);picker.launch(arrayOf("text/csv","text/plain","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CSV")}
             Text("Uvoz ne potvrđuje poslovni primitak. Samo pozitivne stavke možete ručno potvrditi.")
+            Text("CAMT.053 XML",fontWeight=FontWeight.Bold)
+            Text("Podržan je ograničeni format camt.053.001.08: knjižene EUR stavke, isti IBAN, datum knjiženja i jedinstvena bankovna referenca. Grupirane stavke, storna i druge verzije nisu podržane.")
+            OutlinedButton(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={camtImport=true;working(true);picker.launch(arrayOf("application/xml","text/xml","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CAMT.053 XML")}
+            Text("Ne uvozite isti izvod kao CSV s različitim identifikatorima. Provjerite bankovne reference prije potvrde primitka.")
         }
         banks.sortedByDescending{it.date}.forEach{b->Panel{
             Text(b.description,fontWeight=FontWeight.Bold)
@@ -141,11 +147,20 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text(row.reference+" · "+euro(ReceiptRules.amount(row.cents)))
                 if(paymentSelection.linked)Text("Naplata je već povezana s DEMO računom.")
-                else Text("Odaberite odgovarajući DEMO račun. Veza je nepromjenjiva i ne šalje podatke Poreznoj upravi.")
+                else {
+                    val exact=choices.count{it.remainingCents==row.cents}
+                    Text("Odaberite odgovarajući DEMO račun. Veza je nepromjenjiva i ne šalje podatke Poreznoj upravi.")
+                    Text(when {
+                        exact>1->"Više računa ima isti preostali iznos. Provjerite broj i kupca."
+                        exact==1->"Jedan račun odgovara preostalim iznosom; provjerite broj i kupca."
+                        else->"Nema točnog podudaranja iznosa; moguća je djelomična naplata."
+                    })
+                }
                 if(choice!=null){
                     Text("Račun "+choice.label,fontWeight=FontWeight.Bold)
                     Text(choice.customer);Text(choice.date)
                     Text("Preostalo za naplatu: "+euro(ReceiptRules.amount(choice.remainingCents)))
+                    if(!paymentSelection.linked)Text(if(choice.remainingCents==row.cents)"Podudaranje iznosa" else "Preostalo nakon povezivanja: "+euro(ReceiptRules.amount(choice.remainingCents-row.cents)))
                     if(choices.size>1)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         TextButton(enabled=!busy&&choiceIndex>0,onClick={choiceIndex--}){Text("Prethodni")}
                         TextButton(enabled=!busy&&choiceIndex<choices.lastIndex,onClick={choiceIndex++}){Text("Sljedeći")}

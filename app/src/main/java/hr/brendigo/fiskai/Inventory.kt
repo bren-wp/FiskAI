@@ -18,7 +18,7 @@ internal data class StockEvent(val id:String,val productId:String,val delta:Long
 internal class Inventory(context:Context,private val db:RecordDatabase=RecordDatabase.shared(context)){
     private val secure=SecureRecords(context,"fiskai_stock",db)
     data class VerifiedStock(val balances:Map<String,Long>,val recent:List<StockEvent>)
-    private fun verified(sql:android.database.sqlite.SQLiteDatabase):VerifiedStock {
+    internal fun verified(sql:android.database.sqlite.SQLiteDatabase):VerifiedStock {
         val computed=mutableMapOf<String,Long>()
         val recent=java.util.ArrayDeque<StockEvent>()
         var count=0
@@ -93,6 +93,33 @@ internal class Inventory(context:Context,private val db:RecordDatabase=RecordDat
             sql.insertOrThrow("stock_event",null,event)
             sql.setTransactionSuccessful();next
         }finally{sql.endTransaction()}
+    }
+    /** Caller owns the record lock and physical SQLite transaction. */
+    internal fun settlePos(sql:android.database.sqlite.SQLiteDatabase,document:String,created:Long,items:List<Pair<Product,BigDecimal>>) {
+        check(sql.inTransaction()&&BuildConfig.DEMO_MODE)
+        require(UUID.fromString(document).toString()==document&&created>0)
+        require(items.size<=100&&items.map{it.first.id}.distinct().size==items.size)
+        val state=verified(sql)
+        val count=sql.rawQuery("SELECT COUNT(*) FROM stock_event",null).use{it.moveToFirst();it.getLong(0)}
+        require(count+items.size<=20000)
+        for((product,quantity) in items){
+            require(!product.service&&!product.archived&&UUID.fromString(product.id).toString()==product.id)
+            val amount=StockQuantity.encode(quantity);require(amount>0)
+            val next=Math.subtractExact(state.balances[product.id]?:0L,amount);require(next>=0L){"Insufficient stock"}
+            val id=posEventId(document,product.id)
+            val snapshot=JSONObject().put("product",product.name).put("productId",product.id).put("delta",-amount)
+                .put("reason","DEMO POS "+document).put("quantityAfter",next).put("created",created)
+            val balance=ContentValues().apply{put("product_id",product.id);put("quantity",next)}
+            check(sql.insertWithOnConflict("stock_balance",null,balance,android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)!=-1L)
+            sql.insertOrThrow("stock_event",null,ContentValues().apply{
+                put("id",id);put("product_id",product.id);put("delta",-amount);put("quantity_after",next);put("created",created)
+                put("payload",secure.sealSnapshot(id,snapshot.toString()))
+            })
+        }
+    }
+    companion object {
+        internal fun posEventId(document:String,product:String):String =
+            UUID.nameUUIDFromBytes(("FISKAI_DEMO_POS_V1:"+document+":"+product).toByteArray(Charsets.UTF_8)).toString()
     }
     fun history():List<StockEvent> = verifiedSnapshot().recent
 }

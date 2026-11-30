@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../src/SchemaMigrator.php';
 require_once __DIR__.'/../src/ServerRecovery.php';
+require_once __DIR__.'/../src/WorkingAccounting.php';
 require_once __DIR__.'/../src/EducDoubleEntry.php';
 require_once __DIR__.'/../src/EducVatJournal.php';
 require_once __DIR__.'/../src/EducBusinessLedger.php';
@@ -104,6 +105,10 @@ try{
     $remote=$general->closureHistory($subject,$storageKey);
     $closure=$general->reconcileClosure($subject,$storageKey);
     recoveryCheck($closure['confirmed']===1);
+    $working=new WorkingAccounting($source,'12345678903');
+    $working->addAccount('1000','Test dugovanje');$working->addAccount('2000','Test potraživanje');
+    $workLines=[['account'=>'1000','debit'=>'12.50','credit'=>''],['account'=>'2000','debit'=>'','credit'=>'12.50']];
+    $working->post(str_repeat('a',32),'2026-11-27','Testna temeljnica',$workLines);
     $archive=(new ServerRecovery($source))->export($archiveKey);
     $restore=new ServerRecovery($target);
     putenv('FISKAI_SERVER_RECOVERY_MODE=0');
@@ -114,16 +119,22 @@ try{
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($bad,$archiveKey));
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($archive,random_bytes(32)));
     $counts=$restore->restore($archive,$archiveKey);
-    recoveryCheck(count($counts)===25&&$counts['educ_vat_journal']===1&&$counts['educ_accounting_closure_state']===1&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
+    recoveryCheck(count($counts)===29&&$counts['work_journal']===1&&$counts['work_journal_line']===2&&$counts['educ_vat_journal']===1&&$counts['educ_accounting_closure_state']===1&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
     recoveryCheck((new EducBusinessLedger($target))->read($subject,$document,$storageKey)===$entry);
     recoveryCheck((new EducPersistentVat($target))->read($subject,$storageKey)===$vatState);
     recoveryCheck((new EducVatJournal($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$vat);
     recoveryCheck((new EducDoubleEntry($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$journal);
     recoveryCheck($counts['educ_general_ledger']===1&&(new EducGeneralLedger($target))->read($subject,$storageKey)===$state);
     recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($target))->closeThrough($subject,'2026-12-31',$storageKey));
+    $restoredWork=new WorkingAccounting($target,'12345678903');
+    $workReport=$restoredWork->report('2026-11-01','2026-11-30');
+    recoveryCheck($workReport['hold']&&$workReport['debit']===1250&&$workReport['credit']===1250);
+    recoveryReject(DomainException::class,fn()=>$restoredWork->post(str_repeat('b',32),'2026-11-28','Blocked',$workLines));
     // Construct an authenticated fixture with the exact legacy table/manifest shape.
     $magic="FISKAI-SERVER-RECOVERY-V1\0";$off=strlen($magic);
     $legacy=json_decode(openssl_decrypt(substr($archive,$off+28),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,substr($archive,$off,12),substr($archive,$off+12,16),$magic),true,32,JSON_THROW_ON_ERROR);
+    unset($legacy['migrations']['017_working_accounting.sql']);
+    foreach(['work_accounting_subject','work_account','work_journal','work_journal_line'] as $table)unset($legacy['columns'][$table],$legacy['tables'][$table]);
     unset($legacy['migrations']['016_educ_vat_journal.sql'],$legacy['columns']['educ_vat_journal'],$legacy['tables']['educ_vat_journal']);
     $nonce=random_bytes(12);$tag='';
     $cipher=openssl_encrypt(json_encode($legacy,JSON_THROW_ON_ERROR),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,$nonce,$tag,$magic,16);
