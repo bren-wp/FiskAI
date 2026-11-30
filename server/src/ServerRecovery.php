@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Bounded logical archive of all application data tables in migrations 001–015.
+/** Bounded logical archive of all application data tables in migrations 001–016.
  * No SQL from archives is executed. Restore only to a freshly migrated isolated database.
  * Database accounts, external storage, keys, grants and physical binlogs are not included.
  */
@@ -24,7 +24,8 @@ final class ServerRecovery {
         'cis_educ_response_evidence'=>['message_id'],'cis_educ_dispatch'=>['message_id'],
         'cis_educ_dispatch_audit'=>['message_id','event_type'],
         'educ_general_ledger'=>['subject_id'],
-        'educ_accounting_closure_state'=>['subject_id']
+        'educ_accounting_closure_state'=>['subject_id'],
+        'educ_vat_journal'=>['subject_id']
     ];
     public function __construct(private PDO $db) {
         if(PHP_SAPI!=='cli')throw new LogicException('CLI only.');
@@ -123,8 +124,9 @@ final class ServerRecovery {
             $manifest=$this->manifest();
             // Exact append-only historical manifests; no arbitrary schema downgrade.
             $accepted=false;
-            foreach([[],['015_accounting_closure_state.sql'=>'educ_accounting_closure_state'],
-                ['015_accounting_closure_state.sql'=>'educ_accounting_closure_state','014_educ_general_ledger.sql'=>'educ_general_ledger']] as $missing){
+            foreach([[],['016_educ_vat_journal.sql'=>'educ_vat_journal'],
+                ['016_educ_vat_journal.sql'=>'educ_vat_journal','015_accounting_closure_state.sql'=>'educ_accounting_closure_state'],
+                ['016_educ_vat_journal.sql'=>'educ_vat_journal','015_accounting_closure_state.sql'=>'educ_accounting_closure_state','014_educ_general_ledger.sql'=>'educ_general_ledger']] as $missing){
                 $oldManifest=$manifest;$oldColumns=$columns;
                 foreach($missing as $migration=>$table){unset($oldManifest[$migration],$oldColumns[$table]);}
                 if($root['migrations']!==$oldManifest||$root['columns']!==$oldColumns||array_keys($root['tables'])!==array_keys($oldColumns))continue;

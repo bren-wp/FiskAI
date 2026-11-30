@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/../src/SchemaMigrator.php';
 require_once __DIR__.'/../src/ServerRecovery.php';
 require_once __DIR__.'/../src/EducDoubleEntry.php';
+require_once __DIR__.'/../src/EducVatJournal.php';
 require_once __DIR__.'/../src/EducBusinessLedger.php';
 require_once __DIR__.'/../src/DemoSync.php';
 require_once __DIR__.'/../src/PriceLists.php';
@@ -17,7 +18,7 @@ $admin=db();$dsn=getenv('FISKAI_DB_DSN');
 if(!str_contains($dsn,'dbname=fiskai_test;'))throw new RuntimeException('CI database required.');
 $names=[];$connections=[];
 try{
-    for($i=0;$i<4;$i++){
+    for($i=0;$i<5;$i++){
         $name='fiskai_recovery_test_'.bin2hex(random_bytes(6));
         $admin->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4');$names[]=$name;
         $conn=new PDO(str_replace('dbname=fiskai_test;','dbname='.$name.';',$dsn),getenv('FISKAI_DB_USER'),getenv('FISKAI_DB_PASSWORD'),
@@ -25,7 +26,7 @@ try{
         $conn->exec("SET time_zone='+00:00'");
         SchemaMigrator::apply($conn,__DIR__.'/../database');$connections[]=$conn;
     }
-    [$source,$target,$legacyTarget,$legacy14Target]=$connections;
+    [$source,$target,$legacyTarget,$legacy14Target,$legacy15Target]=$connections;
     $subject='b1000000-0000-4000-8000-000000000001';$document='b2000000-0000-4000-8000-000000000001';
     $message='b3000000-0000-4000-8000-000000000001';$storageKey=random_bytes(32);$archiveKey=random_bytes(32);
     $ledger=new EducBusinessLedger($source);$ledger->provision($subject,'12345678903','server-fixture');
@@ -59,6 +60,17 @@ try{
         $source->commit();
     }catch(Throwable $e){if($source->inTransaction())$source->rollBack();throw $e;}
     recoveryCheck((new F2EducIntake($source,$f2key))->read($subject,$f2id)===$evidence);
+    $vat=(new EducVatJournal($source))->period($subject,'2026-11-01','2026-11-30',$storageKey);
+    recoveryCheck($vat['taxCents']===250&&$vat['netCents']===1000);
+    $vatState=(new EducPersistentVat($source))->read($subject,$storageKey);
+    recoveryCheck($vatState['position']===1&&$vatState['journal']['taxCents']===250);
+    recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($source))->initializeVat($subject,$storageKey));
+    $source->beginTransaction();
+    try{
+        $source->exec("UPDATE educ_vat_journal SET sealed_state=REPEAT('x',40)");
+        $rows=$ledger->verifySubject($subject,$storageKey);
+        recoveryReject(RuntimeException::class,fn()=>(new EducPersistentVat($source))->verify($subject,$rows,$storageKey));
+    }finally{$source->rollBack();}
     $journal=(new EducDoubleEntry($source))->period($subject,'2026-11-01','2026-11-30',$storageKey);
     recoveryCheck($journal['debitCents']===1250&&$journal['creditCents']===1250&&count($journal['journal'])===1);
     $private=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_EC,'curve_name'=>'prime256v1']);
@@ -102,14 +114,22 @@ try{
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($bad,$archiveKey));
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($archive,random_bytes(32)));
     $counts=$restore->restore($archive,$archiveKey);
-    recoveryCheck(count($counts)===24&&$counts['educ_accounting_closure_state']===1&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
+    recoveryCheck(count($counts)===25&&$counts['educ_vat_journal']===1&&$counts['educ_accounting_closure_state']===1&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
     recoveryCheck((new EducBusinessLedger($target))->read($subject,$document,$storageKey)===$entry);
+    recoveryCheck((new EducPersistentVat($target))->read($subject,$storageKey)===$vatState);
+    recoveryCheck((new EducVatJournal($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$vat);
     recoveryCheck((new EducDoubleEntry($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$journal);
     recoveryCheck($counts['educ_general_ledger']===1&&(new EducGeneralLedger($target))->read($subject,$storageKey)===$state);
     recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($target))->closeThrough($subject,'2026-12-31',$storageKey));
     // Construct an authenticated fixture with the exact legacy table/manifest shape.
     $magic="FISKAI-SERVER-RECOVERY-V1\0";$off=strlen($magic);
     $legacy=json_decode(openssl_decrypt(substr($archive,$off+28),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,substr($archive,$off,12),substr($archive,$off+12,16),$magic),true,32,JSON_THROW_ON_ERROR);
+    unset($legacy['migrations']['016_educ_vat_journal.sql'],$legacy['columns']['educ_vat_journal'],$legacy['tables']['educ_vat_journal']);
+    $nonce=random_bytes(12);$tag='';
+    $cipher=openssl_encrypt(json_encode($legacy,JSON_THROW_ON_ERROR),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,$nonce,$tag,$magic,16);
+    $legacy15Counts=(new ServerRecovery($legacy15Target))->restore($magic.$nonce.$tag.$cipher,$archiveKey);
+    recoveryCheck($legacy15Counts['educ_vat_journal']===0&&(new EducVatJournal($legacy15Target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$vat);
+    recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($legacy15Target))->initializeVat($subject,$storageKey));
     unset($legacy['migrations']['015_accounting_closure_state.sql'],$legacy['columns']['educ_accounting_closure_state'],$legacy['tables']['educ_accounting_closure_state']);
     $nonce=random_bytes(12);$tag='';
     $cipher=openssl_encrypt(json_encode($legacy,JSON_THROW_ON_ERROR),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,$nonce,$tag,$magic,16);

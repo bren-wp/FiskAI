@@ -2,10 +2,10 @@ name: Web
 on:
   workflow_call:
   pull_request:
-    paths: ['web/**','server/**','scripts/regulatory-*.py','scripts/test-regulatory-*.py','app/src/androidTest/assets/regulatory-vector.json','scripts/capture-web-admin.py','scripts/test-demo-sync-https.py','scripts/educ-witness.py','scripts/test-educ-witness.py','scripts/educ-witness-https.py','scripts/test-educ-witness-https.py','scripts/verify-f2-bundle.py','scripts/test-f2-bundle.py','.github/workflows/web.yml','scripts/check-legal-catalog.py','app/src/main/java/hr/brendigo/fiskai/LegalRuleCatalog.kt']
+    paths: ['web/**','server/**','scripts/regulatory-*.py','scripts/test-regulatory-*.py','app/src/androidTest/assets/regulatory-vector.json','scripts/capture-web-admin.py','scripts/test-demo-sync-https.py','scripts/accounting-closure-witness*.py','scripts/test-accounting-closure-witness*.py','scripts/educ-witness.py','scripts/test-educ-witness.py','scripts/educ-witness-https.py','scripts/test-educ-witness-https.py','scripts/verify-f2-bundle.py','scripts/test-f2-bundle.py','.github/workflows/web.yml','scripts/check-legal-catalog.py','app/src/main/java/hr/brendigo/fiskai/LegalRuleCatalog.kt']
   push:
     branches: [main, feature/native-alpha]
-    paths: ['web/**','server/**','scripts/regulatory-*.py','scripts/test-regulatory-*.py','app/src/androidTest/assets/regulatory-vector.json','scripts/capture-web-admin.py','scripts/test-demo-sync-https.py','scripts/educ-witness.py','scripts/test-educ-witness.py','scripts/educ-witness-https.py','scripts/test-educ-witness-https.py','scripts/verify-f2-bundle.py','scripts/test-f2-bundle.py','.github/workflows/web.yml']
+    paths: ['web/**','server/**','scripts/regulatory-*.py','scripts/test-regulatory-*.py','app/src/androidTest/assets/regulatory-vector.json','scripts/capture-web-admin.py','scripts/test-demo-sync-https.py','scripts/accounting-closure-witness*.py','scripts/test-accounting-closure-witness*.py','scripts/educ-witness.py','scripts/test-educ-witness.py','scripts/educ-witness-https.py','scripts/test-educ-witness-https.py','scripts/verify-f2-bundle.py','scripts/test-f2-bundle.py','.github/workflows/web.yml']
 permissions:
   contents: read
 jobs:
@@ -60,6 +60,7 @@ jobs:
       - run: php server/tests/DemoSyncTest.php
       - run: php server/tests/DemoDeviceProofTest.php
       - run: php server/tests/EducDoubleEntryTest.php
+      - run: php server/tests/EducVatJournalTest.php
       - run: php server/tests/AccountingClosureStateTest.php
       - run: php server/tests/ServerRecoveryTest.php
       - run: php server/tests/EducExternalCheckpointTest.php
@@ -70,6 +71,8 @@ jobs:
       - run: python3 scripts/test-f2-bundle.py
       - run: python3 scripts/test-educ-witness.py
       - run: python3 scripts/test-educ-witness-https.py
+      - run: python3 scripts/test-accounting-closure-witness.py
+      - run: python3 scripts/test-accounting-closure-witness-https.py
       - run: php server/tests/DemoDocumentExchangeTest.php
       - run: python3 scripts/test-demo-sync-https.py
       - run: php server/tests/FiscalContractTest.php
@@ -93,6 +96,13 @@ jobs:
           if xmlsec1 --verify --trusted-pem "$dir/cert.pem" --pubkey-cert-pem "$dir/cert.pem" --id-attr:Id RacunZahtjev "$dir/tampered.xml"; then
             echo "Modified XML unexpectedly verified"; exit 1
           fi
+      - name: Inventory actual server dependencies
+        run: php server/bin/ci-server-inventory.php > FiskAI-server-dependencies.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FiskAI-server-dependencies-${{ matrix.database == 'mysql:8.4' && 'mysql' || 'mariadb' }}
+          path: FiskAI-server-dependencies.json
+          if-no-files-found: error
       - name: Capture actual web and administration in Chromium
         if: matrix.database == 'mysql:8.4'
         run: python3 scripts/capture-web-admin.py

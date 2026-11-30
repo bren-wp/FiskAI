@@ -36,6 +36,10 @@ internal class RoomDemoLedger(
         ready()
         dao.history().map{DemoReceipt(it.id,it.draftId,it.year,it.premise,it.registerNo,it.number,it.created,it.payload)}
     }
+    fun accounting(owner:String,period:AccountingOverview.Period):RoomAccountingJournal.Report=SecureRecords.withRecordLock {
+        ready()
+        RoomAccountingJournal.read(room,secure,owner,period)
+    }
     fun total(row:DemoReceipt):String=DemoLedger(context,db).total(row)
     fun status(id:String):String?=SecureRecords.withRecordLock{ready();dao.entry(id)?.state}
 }

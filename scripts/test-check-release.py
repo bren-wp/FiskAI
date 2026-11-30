@@ -59,11 +59,42 @@ class ReleaseGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "UPGRADE.md"):
             gate.validate(self.root)
 
+    def test_missing_audit_evidence(self):
+        for name in ("FiskAI-build.cdx.json","FiskAI-security-audit.json","FiskAI-test-report.json"):
+            with self.subTest(name=name):
+                path=self.root/name
+                old=path.read_bytes()
+                path.unlink()
+                self.manifest()
+                with self.assertRaisesRegex(ValueError,name):
+                    gate.validate(self.root)
+                path.write_bytes(old)
+                self.manifest()
+
     def test_missing_manifest(self):
         self.branding(missing="01")
         self.manifest()
         with self.assertRaises(KeyError):
             gate.validate(self.root)
+
+    def test_development_preview_only_if_01_entirely_absent(self):
+        path=self.root/"FiskAI-brending.zip"
+        with zipfile.ZipFile(path) as old:
+            entries={i.filename:old.read(i) for i in old.infolist() if "/originals/01/" not in i.filename and not i.filename.endswith("/package-01.sha256")}
+        with zipfile.ZipFile(path,"w") as new:
+            for name,data in entries.items():new.writestr(name,data)
+        self.manifest()
+        gate.validate(self.root,development_preview=True)
+        with self.assertRaises((ValueError,KeyError)):
+            gate.validate(self.root)
+        self.branding(missing="01")
+        self.manifest()
+        with self.assertRaises(KeyError):
+            gate.validate(self.root,development_preview=True)
+        self.branding(mismatch="02")
+        self.manifest()
+        with self.assertRaisesRegex(ValueError,"checksum mismatch"):
+            gate.validate(self.root,development_preview=True)
 
     def test_modified_branding(self):
         self.branding(mismatch="02")

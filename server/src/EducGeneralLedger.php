@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/EducDoubleEntry.php';
 require_once __DIR__.'/AccountingClosureStore.php';
 require_once __DIR__.'/AccountingRemoteWitness.php';
+require_once __DIR__.'/EducPersistentVat.php';
 
 /** Bounded encrypted EDUC general ledger, rule version 1 (technical accounts only).
  * The fiscal subject lock serializes every operation. No production authorization. */
@@ -69,8 +70,9 @@ final class EducGeneralLedger {
     /** Called under the same lock as invoice allocation; no silent legacy backfill. */
     public function beforePosting(string $subject,array $rows,string $key):?array {
         $state=$this->checked($subject,$rows,$key,$rows===[]);
+        (new EducPersistentVat($this->db))->verify($subject,$rows,$key,true);
         $store=new AccountingClosureStore($this->db);
-        if($store->exists($subject)||($state['closedThrough']??null)!==null||getenv('FISKAI_ACCOUNTING_WITNESS_REQUIRED')==='1'){
+        if($store->exists($subject)||($state['closedThrough']??null)!==null||getenv('FISKAI_ACCOUNTING_WITNESS_REQUIRED')==='1'||getenv('FISKAI_ACCOUNTING_WITNESS_URL')!==false){
             $store->assertPostingAllowed($subject,$key,$state['closedThrough']??null,...$this->trust());
         }
         return $state;
@@ -80,7 +82,11 @@ final class EducGeneralLedger {
         if(!$date)throw new DomainException('Invalid posting date.');
         $closed=$state['closedThrough']??null;
         if($closed!==null&&$date->format('Y-m-d')<=$closed)throw new DomainException('Accounting period is closed.');
-        $this->persist($subject,[...$prior,$entry],$key,$closed,$state===null);
+        $vat=new EducPersistentVat($this->db);
+        $previous=$vat->verify($subject,$prior,$key,true);
+        $rows=[...$prior,$entry];
+        $this->persist($subject,$rows,$key,$closed,$state===null);
+        $vat->save($subject,$rows,$key,$previous===null);
     }
     public function read(string $subject,string $key):array {
         return $this->transaction($subject,$key,fn($rows)=>$this->checked($subject,$rows,$key));
@@ -90,7 +96,18 @@ final class EducGeneralLedger {
         return $this->transaction($subject,$key,function($rows)use($subject,$key){
             $this->writable($subject);
             if($this->checked($subject,$rows,$key,true)!==null)throw new DomainException('General ledger already initialized.');
-            return $this->persist($subject,$rows,$key,null,true);
+            $state=$this->persist($subject,$rows,$key,null,true);
+            (new EducPersistentVat($this->db))->save($subject,$rows,$key,true);
+            return $state;
+        });
+    }
+    /** Rebuilds only derived VAT evidence from the authenticated source; never overwrites an existing record. */
+    public function initializeVat(string $subject,string $key):array {
+        return $this->transaction($subject,$key,function($rows)use($subject,$key){
+            $this->writable($subject);$this->checked($subject,$rows,$key);
+            $vat=new EducPersistentVat($this->db);
+            if($vat->verify($subject,$rows,$key,true)!==null)throw new DomainException('VAT journal already initialized.');
+            return $vat->save($subject,$rows,$key,true);
         });
     }
     public function provisionClosure(string $subject,string $key):void {

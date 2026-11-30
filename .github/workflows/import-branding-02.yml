@@ -1,0 +1,27 @@
+name: Import verified branding package 02
+on:
+  push:
+    branches: [feature/accounting-witness-vat-release]
+    paths: ['.github/workflows/import-branding-02.yml', 'brending/FiskAI-brending-02-github-import.zip']
+permissions:
+  contents: read
+jobs:
+  import:
+    if: github.repository == 'bren-wp/FiskAI' && github.ref == 'refs/heads/feature/accounting-witness-vat-release'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify originals, unpack and remove transfer ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/import-branding-02.py
+          git add -- brending/originals/02 brending/FiskAI-brending-02-github-import.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import verified original FiskAI branding package 02"
+          git push origin HEAD:refs/heads/feature/accounting-witness-vat-release

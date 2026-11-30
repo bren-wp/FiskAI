@@ -36,6 +36,10 @@ public abstract class FiscalQueueDao {
         insertQueue(row);
         return row;
     }
+    @Query("SELECT * FROM fiscal_document ORDER BY year,premise,registerNo,number LIMIT 20001")
+    public abstract java.util.List<FiscalDocument> accountingDocuments();
+    @Query("SELECT COUNT(*) FROM fiscal_outbox")
+    public abstract long accountingQueueCount();
     @Query("SELECT * FROM fiscal_document ORDER BY created DESC,id DESC LIMIT 100")
     public abstract java.util.List<FiscalDocument> history();
     @Query("SELECT * FROM fiscal_document WHERE draftId=:draftId")

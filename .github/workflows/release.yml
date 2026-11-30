@@ -2,6 +2,9 @@ name: FiskAI release candidate packages
 on:
   pull_request:
     paths: ['app/**','server/**','web/**','brending/**','scripts/**','UPGRADE.md','docs/**','*.gradle.kts','.github/workflows/**']
+  push:
+    branches: [main]
+    paths: ['app/**','server/**','web/**','brending/**','scripts/**','UPGRADE.md','docs/**','*.gradle.kts','.github/workflows/**']
   workflow_dispatch:
     inputs:
       publish:
@@ -49,6 +52,7 @@ jobs:
             echo "Expected unsigned AAB"; exit 1
           fi
           gradle --no-configuration-cache -I scripts/runtime-sbom.init.gradle :app:fiskaiRuntimeSbom
+          gradle --no-configuration-cache -I scripts/build-sbom.init.gradle :app:fiskaiBuildSbom
           python3 scripts/test-audit-runtime-dependencies.py
           python3 scripts/audit-runtime-dependencies.py dist/FiskAI-android.cdx.json dist/FiskAI-runtime-osv.json
           python3 scripts/check-room-schema.py app/build/room-schemas
@@ -91,6 +95,14 @@ jobs:
         with:
           name: FiskAI-real-web-admin
           path: capture
+      - uses: actions/download-artifact@v8
+        with:
+          name: FiskAI-server-dependencies-mysql
+          path: inventory/mysql
+      - uses: actions/download-artifact@v8
+        with:
+          name: FiskAI-server-dependencies-mariadb
+          path: inventory/mariadb
       - name: Verify and assemble candidate
         run: |
           set -euo pipefail
@@ -98,6 +110,9 @@ jobs:
           test -s capture/web/01-pocetna.png
           test -s capture/admin/01-cjenici.png
           (cd capture && zip -qr ../dist/FiskAI-screenshots.zip . -i '*.png')
+          cp inventory/mysql/FiskAI-server-dependencies.json dist/FiskAI-server-dependencies-mysql.json
+          cp inventory/mariadb/FiskAI-server-dependencies.json dist/FiskAI-server-dependencies-mariadb.json
+          python3 scripts/release-evidence.py dist
           (cd dist && unzip -tq FiskAI-screenshots.zip && sha256sum *.apk *.aab *.zip *.md *.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
@@ -105,7 +120,7 @@ jobs:
           path: dist/
           if-no-files-found: error
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true))
     needs: [assemble-candidate]
     runs-on: ubuntu-latest
     permissions:
@@ -124,13 +139,27 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python3 scripts/check-release.py dist
+          preview=false
+          if [[ ! -e brending/package-01.sha256 && ! -d brending/originals/01 ]]; then
+            preview=true
+            python3 scripts/check-release.py dist --development-preview
+          else
+            python3 scripts/check-release.py dist
+          fi
           current="$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)"
           test "$current" = "$GITHUB_SHA"
           version="$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' app/build.gradle.kts)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "Release already exists; will not replace published assets"
-            exit 1
+          tag="v$version"
+          title="FiskAI $version — testno izdanje"
+          notes="Tehnički provjereni testni paketi. APK koristi testni potpis; release AAB nije potpisan. Fiskalizacija, eRačuni i zakonska produkcijska spremnost nisu potvrđeni. Ne koristiti stvarne poslovne podatke."
+          if [[ "$preview" == true ]]; then
+            tag="v$version-preview.1"
+            title="FiskAI $version — razvojni preview 1"
+            notes="$notes Originalni paket brendinga 01 nedostaje, vizualna prihvatljivost 1:1 i potpuna funkcionalnost modula nisu potvrđene. Ovo nije konačno izdanje v$version."
           fi
-          gh release create "v$version" dist/* --target "$GITHUB_SHA" --prerelease --title "FiskAI $version — testno izdanje" --notes "Tehnički provjereni testni paketi. APK koristi testni potpis; release AAB nije potpisan. Fiskalizacija, eRačuni i zakonska produkcijska spremnost nisu potvrđeni. Ne koristiti stvarne poslovne podatke."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; will not replace published assets"
+            exit 0
+          fi
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease --title "$title" --notes "$notes"
