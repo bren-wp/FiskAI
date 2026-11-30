@@ -113,6 +113,28 @@ final class WorkingAccounting {
     public function report(string $from,string $until):array {
         $from=self::date($from);$until=self::date($until);
         if($from>$until)throw new InvalidArgumentException('Invalid period.');
+        if($this->db->inTransaction())throw new LogicException('Own report snapshot required.');
+        // All reads use the same consistent InnoDB snapshot, including opening balances.
+        $this->db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $this->db->beginTransaction();
+        try{
+            $result=$this->reportSnapshot($from,$until);
+            $this->db->commit();return $result;
+        }catch(Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
+    }
+    private function reportSnapshot(string $from,string $until):array {
+        // LEFT JOIN also detects journal headers whose entire set of lines has disappeared.
+        $invalid=$this->query('SELECT j.entry_id FROM work_journal j
+            LEFT JOIN work_journal_line l ON l.subject_id=j.subject_id AND l.entry_id=j.entry_id
+            LEFT JOIN work_account a ON a.subject_id=l.subject_id AND a.code=l.account_code
+            WHERE j.subject_id=? AND j.posting_date<=?
+            GROUP BY j.entry_id
+            HAVING COUNT(l.line_no)<2 OR COUNT(l.line_no)>20 OR MIN(l.line_no)<>1
+                OR MAX(l.line_no)<>COUNT(l.line_no) OR COUNT(a.code)<>COUNT(l.line_no)
+                OR SUM(CASE WHEN (l.debit_cents=0)=(l.credit_cents=0)
+                    OR l.debit_cents>999999999999 OR l.credit_cents>999999999999 THEN 1 ELSE 0 END)>0
+                OR SUM(l.debit_cents)<>SUM(l.credit_cents) LIMIT 1',[$this->subject,$until])->fetchColumn();
+        if($invalid!==false)throw new RuntimeException('Invalid stored journal history.');
         $rows=$this->query('SELECT j.entry_id,j.posting_date,j.description,l.line_no,l.account_code,l.debit_cents,l.credit_cents,a.name FROM work_journal j JOIN work_journal_line l ON l.subject_id=j.subject_id AND l.entry_id=j.entry_id JOIN work_account a ON a.subject_id=l.subject_id AND a.code=l.account_code WHERE j.subject_id=? AND j.posting_date BETWEEN ? AND ? ORDER BY j.posting_date,j.entry_id,l.line_no LIMIT 20001',[$this->subject,$from,$until])->fetchAll(PDO::FETCH_ASSOC);
         if(count($rows)>20000)throw new DomainException('Narrow the report period.');
         $entries=[];$accounts=[];$dr=0;$cr=0;
@@ -130,6 +152,33 @@ final class WorkingAccounting {
         }
         foreach($entries as $e)if($e['debit']!==$e['credit']||count($e['lines'])<2)throw new RuntimeException('Unbalanced stored journal.');
         if($dr!==$cr)throw new RuntimeException('Unbalanced report.');
+        // Aggregate prior history in SQL instead of loading every historical line into PHP.
+        $opening=$this->query('SELECT l.account_code,a.name,
+            SUM(CAST(l.debit_cents AS DECIMAL(30,0)))-SUM(CAST(l.credit_cents AS DECIMAL(30,0))) AS net
+            FROM work_journal j JOIN work_journal_line l ON l.subject_id=j.subject_id AND l.entry_id=j.entry_id
+            JOIN work_account a ON a.subject_id=l.subject_id AND a.code=l.account_code
+            WHERE j.subject_id=? AND j.posting_date<? GROUP BY l.account_code,a.name LIMIT 10001',
+            [$this->subject,$from])->fetchAll(PDO::FETCH_ASSOC);
+        if(count($opening)>10000)throw new DomainException('Account capacity exceeded.');
+        foreach($opening as $row){
+            $code=$row['account_code'];
+            $net=filter_var((string)$row['net'],FILTER_VALIDATE_INT);
+            if($net===false||$net===PHP_INT_MIN)throw new OverflowException('Opening balance overflow.');
+            $accounts[$code]??=['account'=>$code,'name'=>$row['name'],'debit'=>0,'credit'=>0];
+            $accounts[$code]['opening_net']=$net;
+        }
+        if(count($accounts)>10000)throw new DomainException('Account capacity exceeded.');
+        foreach($accounts as &$account){
+            $net=$account['opening_net']??0;
+            $closing=self::add($net,$account['debit']-$account['credit']);
+            if($closing===PHP_INT_MIN)throw new OverflowException('Closing balance overflow.');
+            $account['opening_debit']=max(0,$net);
+            $account['opening_credit']=max(0,-$net);
+            $account['closing_debit']=max(0,$closing);
+            $account['closing_credit']=max(0,-$closing);
+            unset($account['opening_net']);
+        }
+        unset($account);
         ksort($accounts,SORT_STRING);
         $state=$this->query('SELECT closed_through,recovery_hold FROM work_accounting_subject WHERE subject_id=?',[$this->subject])->fetch(PDO::FETCH_ASSOC);
         return ['entries'=>array_values($entries),'accounts'=>array_values($accounts),'debit'=>$dr,'credit'=>$cr,

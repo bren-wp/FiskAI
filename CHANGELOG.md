@@ -1,5 +1,11 @@
 # Promjene
 
+## 0.1.1 — razvojni preview (versionCode 19)
+- Radna bruto bilanca: početni saldo, promet i završni saldo po kontu, uključujući konta bez prometa u odabranom razdoblju. Jedinstveni InnoDB snapshot i provjera strukture povijesnih temeljnica; nije službeni porezni obrazac niti kriptografska potvrda integriteta.
+- Regresije početnih stanja, izolacije subjekta i odbijanja temeljnice bez stavaka.
+- Uklonjena konfiguracija automatiziranih Dependabot PR-ova; sigurnosni auditi ostaju uključeni.
+- Usklađivanje oznake ranijih razvojnih preview izdanja s prerelease statusom.
+
 ## 0.1.1 — razvojni preview (versionCode 18)
 - Poslovna web administracija jednog subjekta: odvojeni identiteti, četiri uloge, server-side provjere čitanja, pisanja i zaključavanja, kompatibilan prethodni administratorski račun. Direktorij korisnika konfigurira operator, ne postoji registracija ili multi-tenant CRUD.
 - Automatski DEMO računovodstveni promet: potraživanja, prihod, izlazni PDV, gotovina i banka; potvrđene alokacije zatvaraju potraživanja, izračun početnog i završnog stanja po razdoblju. Jedna SQLite transakcija za provjeru izvora. Radna konta, ne službene porezne knjige.
