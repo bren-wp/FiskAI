@@ -31,6 +31,7 @@ if(($_SESSION['identity']??null)!==$identity){
     $_SESSION['csrf']=bin2hex(random_bytes(32));
 }
 $csrf=$_SESSION['csrf']??null;
+if(($_GET['section']??null)==='accounting'){require __DIR__.'/WorkingAccountingPage.php';exit;}
 $message='';
 if($_SERVER['REQUEST_METHOD']==='POST'){
     if(!AdminAccess::csrf($csrf,$_POST['csrf']??null)){session_write_close();http_response_code(403);echo 'Zahtjev nije potvrđen.';exit;}
@@ -58,7 +59,7 @@ try{
     if(count($rows)>500)throw new RuntimeException('Administration capacity exceeded.');
 }catch(Throwable){$rows=[];$unavailable=true;http_response_code(503);}
 ?><!doctype html><html lang="hr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FiskAI | Administracija</title><link rel="stylesheet" href="style.css"></head><body>
-<header><a class="brand" href="./">Fisk<span>AI</span></a><nav><a href="./">Javni cjenici</a></nav></header>
+<header><a class="brand" href="./">Fisk<span>AI</span></a><nav><a href="./">Javni cjenici</a><?php if(getenv('FISKAI_WORK_ACCOUNTING_ENABLED')==='1'):?><a href="admin.php?section=accounting">Računovodstvo</a><?php endif;?></nav></header>
 <main><section><p class="eyebrow">UPRAVLJANJE POSLOVANJEM</p><h1>Administracija cjenika</h1><p>Pregled trenutačno objavljenih cjenika i objava nove verzije.</p>
 <?php if($message!==''):?><p role="status"><?=h($message)?></p><?php endif;?>
 <?php if($unavailable):?><p>Pregled trenutačno nije dostupan.</p><?php else:?>

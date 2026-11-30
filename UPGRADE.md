@@ -53,3 +53,7 @@ Nema novih SQL ili Room migracija. Strukturirani obrazac objavljuje cijelu novu 
 ## Workspace backup v6
 
 Ako ulazni račun ima potvrđeni lokalni datum i razlog odbijanja, izvoz koristi format 6. Aplikacija čita formate 1–5, a stara aplikacija mora odbiti v6 kako ne bi izgubila dokaz. Ne spuštajte verziju aplikacije ili ručno mijenjajte format kopije. Nema promjene SQL/Room sheme. Datirano odbijanje nije moguće prepisati ili vratiti u obradu bez budućeg korektivnog postupka. Nije potvrda eIzvještavanja.
+
+## SQL migracija 017
+
+Prije pokretanja migracije izradite šifriranu kopiju i provjerite obnovu. Migracija dodaje četiri radne računovodstvene tablice; ne mijenja postojeće tablice. Server backup uključuje nove tablice, a prethodne arhive 013–016 ostaju podržane. Obnovljena radna računovodstvena evidencija ostaje blokirana za upise; nema automatskog uklanjanja recovery holda. Ne vraćajte stariju serversku verziju na novu shemu.

@@ -19,7 +19,7 @@ android {
         applicationId = "hr.brendigo.fiskai"
         minSdk = 24
         targetSdk = 36
-        versionCode = 17
+        versionCode = 18
         versionName = "0.1.1"
         manifestPlaceholders["appLabel"] = "FiskAI"
         buildConfigField("boolean", "DEMO_MODE", "false")

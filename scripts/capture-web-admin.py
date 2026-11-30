@@ -74,7 +74,7 @@ def main():
             "if(!in_array($path,['/index.php','/admin.php','/api.php'],true)){http_response_code(404);return true;}\n"+
             "require $root.$path;\n",encoding="utf-8")
         env=dict(os.environ,FISKAI_ADMIN_ENABLED="1",FISKAI_ADMIN_USERNAME=user,FISKAI_ADMIN_PASSWORD_HASH=password_hash,
-            FISKAI_SERVER_RECOVERY_MODE="0")
+            FISKAI_SERVER_RECOVERY_MODE="0",FISKAI_WORK_ACCOUNTING_ENABLED="1",FISKAI_WORK_ACCOUNTING_OIB="12345678903")
         php_port=port();driver_port=port();php=None;browser=None;server=None;thread=None;session=None
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         def wd(method,path,value=None):
@@ -158,6 +158,19 @@ def main():
             eventually(lambda:"VISUAL_FIXTURE" in body() and ("Objavljena je verzija" in body() or "Cjenik je već objavljen" in body()))
             script("document.querySelector('#editor-USLUGE').closest('details').open=true;")
             capture("admin","01-cjenici.png")
+            page("/admin.php?section=accounting")
+            eventually(lambda:"Radno računovodstvo" in body() and "Kontni plan" in body())
+            for code,name in [("3000","Testno konto A"),("4000","Testno konto B")]:
+                script("""const f=document.querySelector('input[value="account"]').form;
+                    f.elements.namedItem('code').value=arguments[0];
+                    f.elements.namedItem('name').value=arguments[1];f.requestSubmit();""",[code,name])
+                eventually(lambda:"Konto je spremljen" in body())
+            script("""const f=document.querySelector('#work-entry');
+                for(const [name,value] of Object.entries(arguments[0]))f.elements.namedItem(name).value=value;
+                f.requestSubmit();""",[{"description":"Browser test temeljnica","lines[0][account]":"3000",
+                    "lines[0][debit]":"20.00","lines[1][account]":"4000","lines[1][credit]":"20.00"}])
+            eventually(lambda:"Temeljnica je spremljena" in body() and "Browser test temeljnica" in body())
+            capture("admin","02-racunovodstvo.png")
             command("POST","/goog/cdp/execute",{"cmd":"Network.setExtraHTTPHeaders","params":{"headers":{}}})
             page("/");eventually(lambda:"Javni cjenici i arhiva" in body() and "UI_FIXTURE" in body())
             capture("web","01-pocetna.png")

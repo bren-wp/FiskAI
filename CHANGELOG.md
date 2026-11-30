@@ -1,5 +1,11 @@
 # Promjene
 
+## 0.1.1 — razvojni preview (versionCode 18)
+- Radno web računovodstvo: ručni kontni plan, uravnotežene temeljnice, dnevnik knjiženja, promet konta, lokalno zaključavanje razdoblja i izolacija OIB-a.
+- Nedestruktivna SQL migracija 017, uključivanje novih tablica u šifrirani server backup i blokada upisa nakon obnove.
+- MySQL/MariaDB i Chromium E2E regresije; rezultati ovise o CI.
+- Ovo nije službeni kontni plan, porezna knjiga ili produkcijsko povezivanje fiskalizacije.
+
 ## 0.1.1 — razvojni preview (versionCode 17)
 - Lokalno evidentiranje stvarnog datuma i razloga odbijanja ulaznog eRačuna, prikaz nominalnog roka i razlikovanje starijih zapisa bez dokaza. Nema službenog slanja.
 - Workspace backup v6 kada postoji dokaz odbijanja; stariji formati ostaju čitljivi, starije aplikacije ne smiju vratiti v6.
