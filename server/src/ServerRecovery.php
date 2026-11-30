@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Bounded logical archive of all application data tables in migrations 001–014.
+/** Bounded logical archive of all application data tables in migrations 001–015.
  * No SQL from archives is executed. Restore only to a freshly migrated isolated database.
  * Database accounts, external storage, keys, grants and physical binlogs are not included.
  */
@@ -23,7 +23,8 @@ final class ServerRecovery {
         'legal_decision_ledger'=>['subject_id','document_id'],
         'cis_educ_response_evidence'=>['message_id'],'cis_educ_dispatch'=>['message_id'],
         'cis_educ_dispatch_audit'=>['message_id','event_type'],
-        'educ_general_ledger'=>['subject_id']
+        'educ_general_ledger'=>['subject_id'],
+        'educ_accounting_closure_state'=>['subject_id']
     ];
     public function __construct(private PDO $db) {
         if(PHP_SAPI!=='cli')throw new LogicException('CLI only.');
@@ -120,17 +121,18 @@ final class ServerRecovery {
         return $this->transaction(function()use($root){
             $columns=$this->columns();
             $manifest=$this->manifest();
-            // The only permitted older schema is the exact authenticated 001–013 archive.
-            // Migration 014 adds an empty table; historical documents remain unchanged.
-            $legacyManifest=$manifest;unset($legacyManifest['014_educ_general_ledger.sql']);
-            $legacyColumns=$columns;unset($legacyColumns['educ_general_ledger']);
-            if($root['migrations']===$legacyManifest&&$root['columns']===$legacyColumns&&
-                array_keys($root['tables'])===array_keys($legacyColumns)){
-                $root['tables']['educ_general_ledger']=[];
-            }elseif($root['columns']!==$columns||$root['migrations']!==$manifest||
-                array_keys($root['tables'])!==array_keys(self::TABLES)){
-                throw new InvalidArgumentException('Archive schema mismatch.');
+            // Exact append-only historical manifests; no arbitrary schema downgrade.
+            $accepted=false;
+            foreach([[],['015_accounting_closure_state.sql'=>'educ_accounting_closure_state'],
+                ['015_accounting_closure_state.sql'=>'educ_accounting_closure_state','014_educ_general_ledger.sql'=>'educ_general_ledger']] as $missing){
+                $oldManifest=$manifest;$oldColumns=$columns;
+                foreach($missing as $migration=>$table){unset($oldManifest[$migration],$oldColumns[$table]);}
+                if($root['migrations']!==$oldManifest||$root['columns']!==$oldColumns||array_keys($root['tables'])!==array_keys($oldColumns))continue;
+                // Preserve table ordering for exact post-restore snapshot comparison.
+                foreach(array_keys($columns) as $table)if(!array_key_exists($table,$root['tables']))$root['tables'][$table]=[];
+                $accepted=true;break;
             }
+            if(!$accepted)throw new InvalidArgumentException('Archive schema mismatch.');
             foreach(self::TABLES as $table=>$pk)
                 if($this->db->query("SELECT 1 FROM $table LIMIT 1 FOR UPDATE")->fetchColumn()!==false)
                     throw new DomainException('Recovery target must be empty.');

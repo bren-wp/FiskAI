@@ -1,12 +1,15 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/EducDoubleEntry.php';
+require_once __DIR__.'/AccountingClosureStore.php';
+require_once __DIR__.'/AccountingRemoteWitness.php';
 
 /** Bounded encrypted EDUC general ledger, rule version 1 (technical accounts only).
  * The fiscal subject lock serializes every operation. No production authorization. */
 final class EducGeneralLedger {
     private const LIMIT=2097152;
-    public function __construct(private PDO $db) {}
+    public function __construct(private PDO $db,private ?array $witness=null) {}
+    private function trust():array {return $this->witness??AccountingRemoteWitness::trust();}
     private function key(string $key):string {
         if(strlen($key)!==32)throw new InvalidArgumentException('Storage key required.');
         return hash_hkdf('sha256',$key,32,'FiskAI EDUC general ledger v1');
@@ -65,7 +68,12 @@ final class EducGeneralLedger {
     }
     /** Called under the same lock as invoice allocation; no silent legacy backfill. */
     public function beforePosting(string $subject,array $rows,string $key):?array {
-        return $this->checked($subject,$rows,$key,$rows===[]);
+        $state=$this->checked($subject,$rows,$key,$rows===[]);
+        $store=new AccountingClosureStore($this->db);
+        if($store->exists($subject)||($state['closedThrough']??null)!==null||getenv('FISKAI_ACCOUNTING_WITNESS_REQUIRED')==='1'){
+            $store->assertPostingAllowed($subject,$key,$state['closedThrough']??null,...$this->trust());
+        }
+        return $state;
     }
     public function post(string $subject,array $prior,array $entry,string $key,?array $state):void {
         $date=DateTimeImmutable::createFromFormat('!d.m.Y H:i:s',$entry['document']['issuedAt'],new DateTimeZone('Europe/Zagreb'));
@@ -85,12 +93,36 @@ final class EducGeneralLedger {
             return $this->persist($subject,$rows,$key,null,true);
         });
     }
+    public function provisionClosure(string $subject,string $key):void {
+        $this->transaction($subject,$key,function($rows)use($subject,$key){
+            $this->writable($subject);$state=$this->checked($subject,$rows,$key);
+            [$fetch,$public,$pin]=$this->trust();
+            (new AccountingClosureStore($this->db))->provision($subject,$key,$fetch,$public,$pin,$state['closedThrough']);
+        });
+    }
+    public function closureHistory(string $subject,string $key):array {
+        return $this->transaction($subject,$key,function($rows)use($subject,$key){
+            $state=$this->checked($subject,$rows,$key);
+            return (new AccountingClosureStore($this->db))->history($subject,$key,$state['closedThrough']);
+        });
+    }
+    public function reconcileClosure(string $subject,string $key):array {
+        return $this->transaction($subject,$key,function($rows)use($subject,$key){
+            $state=$this->checked($subject,$rows,$key);
+            return (new AccountingClosureStore($this->db))->reconcile($subject,$key,$state['closedThrough'],...$this->trust());
+        });
+    }
     public function closeThrough(string $subject,string $date,string $key):array {
         LegalCompliance::validateDate($date);
         return $this->transaction($subject,$key,function($rows)use($subject,$key,$date){
             $this->writable($subject);$state=$this->checked($subject,$rows,$key);
             if($state['closedThrough']!==null&&$date<$state['closedThrough'])throw new DomainException('Cannot reopen a closed period.');
             if($date===$state['closedThrough'])return $state;
+            // Bind the event to actual verified fiscal evidence and the immutable EDUC rule set.
+            $last=$rows?end($rows)['mac']:str_repeat('0',64);
+            $chart=hash('sha256','FISKAI-EDUC-TECHNICAL-CHART-V1|DOCUMENT_CLEARING|NET_SALES|OUTPUT_TAX');
+            (new AccountingClosureStore($this->db))->prepare($subject,$key,
+                ['closedThrough'=>$date,'fiscalHead'=>$last,'chartSha256'=>$chart],$state['closedThrough'],...$this->trust());
             return $this->persist($subject,$rows,$key,$date,false);
         });
     }
