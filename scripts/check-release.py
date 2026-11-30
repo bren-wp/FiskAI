@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Fail closed before publishing a technical test release. Visual acceptance is manual."""
+import argparse
 import hashlib
 import pathlib
 import re
@@ -67,7 +68,7 @@ def verify_branding(archive, package):
                 raise ValueError("Original branding checksum mismatch: " + name)
 
 
-def validate(dist):
+def validate(dist, development_preview=False):
     entries = list(dist.iterdir())
     if any(path.is_symlink() or not path.is_file() for path in entries):
         raise ValueError("Unexpected non-regular release artifact")
@@ -91,8 +92,15 @@ def validate(dist):
             with zipfile.ZipFile(dist / name) as archive:
                 safe_archive(archive)
     with zipfile.ZipFile(dist / "FiskAI-brending.zip") as archive:
-        for package in ("01", "02"):
-            verify_branding(archive, package)
+        # A development preview may lack package 01 entirely, never partially or with a bad checksum.
+        # Full releases always require both original packages.
+        names = archive.namelist()
+        has01 = any(n.startswith("FiskAI/brending/originals/01/") and not n.endswith("/") for n in names) or "FiskAI/brending/package-01.sha256" in names
+        verify_branding(archive, "02")
+        if not development_preview or has01:
+            verify_branding(archive, "01")
+        else:
+            print("Development preview: original branding package 01 absent; visual acceptance incomplete.")
     with zipfile.ZipFile(dist / "FiskAI-screenshots.zip") as archive:
         names = archive.namelist()
         for platform in ("android", "web", "admin"):
@@ -102,6 +110,10 @@ def validate(dist):
 
 if __name__ == "__main__":
     try:
-        validate(pathlib.Path(sys.argv[1]))
+        parser=argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("dist",type=pathlib.Path)
+        parser.add_argument("--development-preview",action="store_true")
+        args=parser.parse_args()
+        validate(args.dist,args.development_preview)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         sys.exit(str(exc))
