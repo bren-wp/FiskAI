@@ -57,3 +57,7 @@ Ako ulazni račun ima potvrđeni lokalni datum i razlog odbijanja, izvoz koristi
 ## SQL migracija 017
 
 Prije pokretanja migracije izradite šifriranu kopiju i provjerite obnovu. Migracija dodaje četiri radne računovodstvene tablice; ne mijenja postojeće tablice. Server backup uključuje nove tablice, a prethodne arhive 013–016 ostaju podržane. Obnovljena radna računovodstvena evidencija ostaje blokirana za upise; nema automatskog uklanjanja recovery holda. Ne vraćajte stariju serversku verziju na novu shemu.
+
+## CAMT.053 uvoz
+
+Koristi postojeću šifriranu bankovnu evidenciju i ne mijenja Room shemu. Identitet koristi OIB, IBAN i AcctSvcrRef. Za CSV i CAMT koristite isti stabilni identifikator; različiti identifikatori za istu stavku nisu automatski prepoznati. Različiti sadržaj istog identiteta odbija cijeli uvoz. Ograničeni profil 001.08 nije potpuna ISO validacija ili potvrda pojedine banke; grupirane stavke, storna, neknjižene stavke i druge valute nisu podržane. Uvoz nije automatsko knjiženje ni fiskalizacija.

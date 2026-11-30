@@ -60,8 +60,9 @@ internal class ReceiptStore(private val context:Context,private val db:RecordDat
         val (bank,events)=export(context,db,db.readableDatabase)
         validate(bank,events)
     }
-    fun importCsv(bytes:ByteArray,business:BusinessProfile):Int=SecureRecords.withRecordLock {
-        val rows=ReceiptRules.csv(bytes,business.oib,business.iban)
+    fun importCsv(bytes:ByteArray,business:BusinessProfile):Int=importBankRows(ReceiptRules.csv(bytes,business.oib,business.iban))
+    fun importCamt(bytes:ByteArray,business:BusinessProfile):Int=importBankRows(CamtStatement.parse(bytes,business.oib,business.iban))
+    private fun importBankRows(rows:List<BankEvidence>):Int=SecureRecords.withRecordLock {
         val existing=read().bank.associateBy{it.id}
         for(row in rows)existing[row.id]?.let{require(it==row){"Conflicting bank transaction"}}
         val added=rows.filter{it.id !in existing}

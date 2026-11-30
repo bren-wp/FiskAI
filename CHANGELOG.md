@@ -1,6 +1,8 @@
 # Promjene
 
 ## 0.1.1 — razvojni preview (versionCode 18)
+- Ograničeni CAMT.053.001.08 XML uvoz knjiženih EUR stavaka, zajednička deduplikacija s CSV-om po bankovnoj referenci, odbijanje storna i grupiranih stavaka, ručna potvrda primitka.
+- Regresijski testovi CAMT uvoza i konflikata identiteta.
 - Radno web računovodstvo: ručni kontni plan, uravnotežene temeljnice, dnevnik knjiženja, promet konta, lokalno zaključavanje razdoblja i izolacija OIB-a.
 - Nedestruktivna SQL migracija 017, uključivanje novih tablica u šifrirani server backup i blokada upisa nakon obnove.
 - MySQL/MariaDB i Chromium E2E regresije; rezultati ovise o CI.

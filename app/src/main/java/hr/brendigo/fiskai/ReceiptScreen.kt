@@ -75,10 +75,12 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
             }finally{working(false)}}
         }
     }
+    var camtImport by remember{mutableStateOf(false)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri==null)working(false) else perform{
             val bytes=context.contentResolver.openInputStream(uri)?.use(ReceiptRules::read)?:error("Missing file")
-            "Uvezeno novih stavaka: "+store.importCsv(bytes,business)
+            val imported=if(camtImport)store.importCamt(bytes,business) else store.importCsv(bytes,business)
+            "Uvezeno novih stavaka: "+imported
         }
     }
     LaunchedEffect(store){working(true);try{
@@ -93,8 +95,12 @@ internal fun ReceiptScreen(page:String,business:BusinessProfile,onBusy:(Boolean)
         Panel{
             Text("Uvoz CSV izvoda",fontWeight=FontWeight.Bold)
             Text("UTF-8; zaglavlje: id;datum;iban;iznos;valuta;opis. Datum GGGG-MM-DD, valuta EUR, stabilni ID bankovne transakcije. Izvoz drugih formata nije automatski prepoznat.")
-            Button(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={working(true);picker.launch(arrayOf("text/csv","text/plain","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CSV")}
+            Button(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={camtImport=false;working(true);picker.launch(arrayOf("text/csv","text/plain","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CSV")}
             Text("Uvoz ne potvrđuje poslovni primitak. Samo pozitivne stavke možete ručno potvrditi.")
+            Text("CAMT.053 XML",fontWeight=FontWeight.Bold)
+            Text("Podržan je ograničeni format camt.053.001.08: knjižene EUR stavke, isti IBAN, datum knjiženja i jedinstvena bankovna referenca. Grupirane stavke, storna i druge verzije nisu podržane.")
+            OutlinedButton(enabled=!busy&&ready&&runCatching{ReceiptRules.account(business.iban)}.isSuccess,onClick={camtImport=true;working(true);picker.launch(arrayOf("application/xml","text/xml","application/octet-stream"))},modifier=Modifier.fillMaxWidth()){Text("Uvezi CAMT.053 XML")}
+            Text("Ne uvozite isti izvod kao CSV s različitim identifikatorima. Provjerite bankovne reference prije potvrde primitka.")
         }
         banks.sortedByDescending{it.date}.forEach{b->Panel{
             Text(b.description,fontWeight=FontWeight.Bold)

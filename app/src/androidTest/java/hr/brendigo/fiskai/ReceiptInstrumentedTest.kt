@@ -64,6 +64,41 @@ class ReceiptInstrumentedTest {
         }
     }
 
+    private fun camt(ref:String="B1",amount:String="12.50",status:String="BOOK",direction:String="CRDT",extra:String="")="""
+        <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt>
+        <Id>TEST</Id><Acct><Id><IBAN>${business.iban}</IBAN></Id><Ccy>EUR</Ccy></Acct>
+        <Ntry><Amt Ccy="EUR">$amount</Amt><CdtDbtInd>$direction</CdtDbtInd><Sts><Cd>$status</Cd></Sts>
+        <BookgDt><Dt>$date</Dt></BookgDt><AcctSvcrRef>$ref</AcctSvcrRef><AddtlNtryInf>Uplata</AddtlNtryInf>$extra</Ntry>
+        </Stmt></BkToCstmrStmt></Document>
+    """.trimIndent().toByteArray()
+
+    @Test fun restrictedCamtImportAndSharedDeduplication(){
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val name="camt-"+UUID.randomUUID()+".db"
+        val db=RecordDatabase(context,name);val room=FiscalRoomDatabase.open(context,name)
+        try{
+            val store=ReceiptStore(context,db,room)
+            assertEquals(1,store.importCamt(camt(),business))
+            assertEquals(0,store.importCamt(camt(),business))
+            assertEquals(0,store.importCsv(csv(line("B1","12.50")),business))
+            assertTrue(runCatching{store.importCamt(camt(amount="13.00"),business)}.isFailure)
+            assertEquals(1,store.importCamt(camt(ref="B2",direction="DBIT"),business))
+            assertEquals(listOf(-1250L,1250L),store.read().bank.map{it.cents}.sorted())
+            assertTrue(store.read().receipts.isEmpty())
+            for(invalid in listOf(camt(status="PDNG"),camt(ref="NOTPROVIDED"),camt(amount="1.001"),
+                camt(extra="<RvslInd>true</RvslInd>"),
+                camt(extra="<NtryDtls><TxDtls/><TxDtls/></NtryDtls>"),
+                camt(extra="<NtryDtls><Btch><NbOfTxs>2</NbOfTxs></Btch></NtryDtls>"),
+                camt().toString(Charsets.UTF_8).replace("EUR","USD").toByteArray(),
+                camt().toString(Charsets.UTF_8).replace("001.08","001.04").toByteArray(),
+                camt().toString(Charsets.UTF_8).replace(business.iban,"HR0000000000000000000").toByteArray(),
+                "<!DOCTYPE Document><Document/>".toByteArray())){
+                assertTrue(runCatching{store.importCamt(invalid,business)}.isFailure)
+            }
+            assertEquals(2,store.read().bank.size)
+        }finally{room.close();db.close();context.deleteDatabase(name)}
+    }
+
     @Test fun strictCsvValidation(){
         assertTrue(runCatching{ReceiptRules.csv(csv(line("B1","1"),line("B1","1")),business.oib,business.iban)}.isFailure)
         assertTrue(runCatching{ReceiptRules.csv(csv(line("B1","1.001")),business.oib,business.iban)}.isFailure)
