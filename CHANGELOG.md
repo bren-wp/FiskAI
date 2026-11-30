@@ -1,6 +1,12 @@
 # Promjene
 
-## 0.1.1 — kandidat (nije objavljeno)
+## 0.1.1 — razvojni preview (versionCode 16)
+- Strukturirani web editor cjenika robe i usluga; postojeća autorizacija, CSRF, verzioniranje i CSV/XML objava ostaju obvezni. Ograničenje obrasca je 10 stavki; veći popisi koriste postojeći JSON unos.
+- Regresijski testovi strukturiranog unosa i Chromium E2E objave; status potvrđuje CI.
+- Jedinstven preview tag vezan uz versionCode, provjera stvarne objave i metapodataka.
+- Regulatorni nadzor: dodatna službena Cellar putanja za dokumente ViDA, uz provjeru identiteta i fail-closed obradu.
+
+## 0.1.1 — prethodni razvojni preview
 - Obvezan UPGRADE.md, nedestruktivne upute za Android i server, stroža kontrola sigurnosti ZIP zapisa i oba SHA-256 manifesta originalnog brendinga, regresijski testovi kontrole objave.
 - Ispravljeno automatsko snimanje kataloga: usklađen naziv gumba, selektori normaliziraju razmake bez djelomičnih podudaranja, provjerava se otvaranje novog artikla, dodani regresijski testovi selektora i dijagnostika neuspjele snimke.
 - Stroga provjera XML referenci i deklaracije prije DOM parsiranja; odbijanje nepoznatih entiteta, nedopuštenih Unicode referenci i processing instructions. Instrumentacijski testovi sada identificiraju pojedinačni neispravan ulaz; dodani JVM regresijski testovi.

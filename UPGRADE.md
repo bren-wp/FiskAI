@@ -45,3 +45,7 @@ za produkcijsku objavu.
 ## Room schema 11
 
 Migracija 10 → 11 dodaje zasebnu šifriranu tablicu `legal_decision_ledger`. Postojeći poslovni redci ostaju netaknuti; legacy odluke ne dobivaju izmišljenu regulatornu povijest. Prije nadogradnje napravite šifriranu sigurnosnu kopiju. Povratak na stariji APK nakon migracije nije podržan.
+
+## Web editor i preview versionCode 16
+
+Nema novih SQL ili Room migracija. Strukturirani obrazac objavljuje cijelu novu verziju cjenika preko postojećeg transakcijskog postupka. Prije objave provjerite da je unesen cijeli popis; za više od deset stavki koristite JSON unos. Stare verzije ostaju u postojećoj arhivi.
