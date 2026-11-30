@@ -36,8 +36,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     if(!AdminAccess::csrf($csrf,$_POST['csrf']??null)){session_write_close();http_response_code(403);echo 'Zahtjev nije potvrđen.';exit;}
     $raw=$_POST['publication']??null;
     try{
-        if(!is_string($raw))throw new InvalidArgumentException('Missing publication.');
-        $data=AdminAccess::publication($raw);
+        if(isset($_POST['editor'])){
+            if($raw!==null)throw new InvalidArgumentException('Ambiguous publication.');
+            $data=AdminAccess::editor($_POST['editor'],$_POST['form_complete']??null);
+        }else{
+            if(!is_string($raw))throw new InvalidArgumentException('Missing publication.');
+            $data=AdminAccess::publication($raw);
+        }
         $result=PriceLists::publish(db(),$data);
         $_SESSION['notice']=$result['unchanged']?'Cjenik je već objavljen.':'Objavljena je verzija '.$result['version'].'.';
         $_SESSION['csrf']=bin2hex(random_bytes(32));
@@ -61,6 +66,33 @@ try{
 <div class="grid"><?php foreach($rows as $row):$query=['action'=>'download','site'=>$row['site_key'],'kind'=>$row['kind'],'version'=>$row['version_no']];?>
 <article><h3><?=h($row['site_key'])?> · <?=h($row['kind'])?></h3><p>Verzija <?=h((string)$row['version_no'])?> · <?=h($row['published_at'])?> UTC</p><p><?=h($row['filename'])?></p><a href="api.php?<?=h(http_build_query($query+['format'=>'csv']))?>">CSV</a> · <a href="api.php?<?=h(http_build_query($query+['format'=>'xml']))?>">XML</a></article>
 <?php endforeach;?></div>
-<h2>Objava nove verzije</h2><p>Unesite pripremljeni JSON cjenika s oznakom prodajnog mjesta, vrstom, identifikatorom i stavkama. Provjerite podatke prije objave. Prethodna verzija ostaje u arhivi.</p>
+
+<h2>Uređivanje cjenika</h2><p>Unesite potpuni novi cjenik (do 10 stavki po obrascu). Prazne stavke se izostavljaju. Objava zamjenjuje aktualnu verziju odabranog prodajnog mjesta; prethodna ostaje u arhivi. Za veće popise koristite JSON obrazac.</p>
+<?php foreach(['USLUGE'=>'Usluge','ROBA'=>'Roba'] as $editorKind=>$editorTitle):?>
+<details class="price-editor"><summary><?=h($editorTitle)?> — novi cjenik</summary>
+<form method="post" action="admin.php" class="editor-form" id="editor-<?=h($editorKind)?>">
+<input type="hidden" name="csrf" value="<?=h((string)$csrf)?>">
+<input type="hidden" name="editor[kind]" value="<?=h($editorKind)?>">
+<div class="editor-fields">
+<label>Oznaka prodajnog mjesta<input name="editor[site]" required maxlength="100"></label>
+<label>OIB ili matični broj<input name="editor[identifier]" required inputmode="numeric" pattern="[0-9]{8,13}" maxlength="13"></label>
+<label>Vrsta, adresa i oznaka prodajnog mjesta<input name="editor[location]" maxlength="100"></label>
+</div>
+<?php for($i=0;$i<AdminAccess::EDITOR_ROWS;$i++):?>
+<details class="editor-row" <?=$i===0?'open':''?>><summary>Stavka <?=$i+1?></summary><div class="editor-fields">
+<?php foreach(AdminAccess::editorColumns($editorKind) as $key=>$label):?>
+<label><?=h($label)?>
+<?php if($key==='poseban_oblik_prodaje'):?>
+<select name="editor[rows][<?=$i?>][<?=h($key)?>]"><option value="0">Ne</option><option value="1">Da</option></select>
+<?php else:?>
+<input name="editor[rows][<?=$i?>][<?=h($key)?>]" maxlength="2000" <?php if(in_array($key,['maloprodajna_cijena','bazna_cijena','cijena_za_jedinicu_mjere'],true)):?>inputmode="decimal" pattern="(0|[1-9][0-9]{0,9})\.[0-9]{2}" placeholder="0.00"<?php endif;?>>
+<?php endif;?></label>
+<?php endforeach;?></div></details>
+<?php endfor;?>
+<input type="hidden" name="form_complete" value="1">
+<button type="submit">Objavi cijeli cjenik</button>
+</form></details>
+<?php endforeach;?>
+<h2>Objava nove verzije (JSON)</h2><p>Unesite pripremljeni JSON cjenika s oznakom prodajnog mjesta, vrstom, identifikatorom i stavkama. Provjerite podatke prije objave. Prethodna verzija ostaje u arhivi.</p>
 <form action="admin.php" method="post" class="admin-form"><input type="hidden" name="csrf" value="<?=h((string)$csrf)?>"><label for="publication">Sadržaj cjenika (JSON)</label><textarea id="publication" name="publication" rows="12" maxlength="1000000" required spellcheck="false"></textarea><button type="submit">Objavi cjenik</button></form>
 <?php endif;?></section></main><footer>FiskAI · Administracija</footer></body></html>

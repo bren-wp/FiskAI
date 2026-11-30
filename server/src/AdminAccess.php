@@ -16,6 +16,43 @@ final class AdminAccess {
     public static function csrf(mixed $expected,mixed $provided):bool {
         return is_string($expected)&&is_string($provided)&&preg_match('/\A[0-9a-f]{64}\z/D',$expected)===1&&hash_equals($expected,$provided);
     }
+
+    /** Fixed-size HTML forms: reject truncated, ambiguous or incomplete input. */
+    public const EDITOR_ROWS=10;
+    public static function editorColumns(string $kind):array {
+        $common=['naziv'=>'Naziv','maloprodajna_cijena'=>'Maloprodajna cijena (EUR)','bazna_cijena'=>'Bazna cijena (EUR)','poseban_oblik_prodaje'=>'Poseban oblik prodaje'];
+        return match($kind){
+            'USLUGE'=>$common,
+            'ROBA'=>$common+['sifra'=>'Šifra','marka'=>'Marka','neto_kolicina'=>'Neto količina','jedinica_mjere'=>'Jedinica mjere','cijena_za_jedinicu_mjere'=>'Cijena po jedinici mjere (EUR)','barkod'=>'Barkod','ean'=>'EAN'],
+            default=>throw new InvalidArgumentException('Invalid price list kind.')
+        };
+    }
+    public static function editor(mixed $form,mixed $complete):array {
+        if($complete!=='1'||!is_array($form)||array_diff(array_keys($form),['site','kind','identifier','location','rows']))
+            throw new InvalidArgumentException('Incomplete editor submission.');
+        foreach(['site','kind','identifier','location'] as $key){
+            if(!is_string($form[$key]??null)||strlen($form[$key])>2000)throw new InvalidArgumentException('Invalid editor field.');
+        }
+        $columns=self::editorColumns($form['kind']);
+        if(!is_array($form['rows']??null)||!array_is_list($form['rows'])||count($form['rows'])!==self::EDITOR_ROWS)
+            throw new InvalidArgumentException('Incomplete editor rows.');
+        $rows=[];
+        foreach($form['rows'] as $row){
+            if(!is_array($row)||count($row)!==count($columns)||array_diff(array_keys($row),array_keys($columns)))
+                throw new InvalidArgumentException('Invalid row fields.');
+            $nonempty=false;
+            foreach($columns as $key=>$label){
+                if(!is_string($row[$key]??null)||strlen($row[$key])>2000)throw new InvalidArgumentException('Invalid row field.');
+                if($key!=='poseban_oblik_prodaje'&&$row[$key]!=='')$nonempty=true;
+            }
+            if(!in_array($row['poseban_oblik_prodaje'],['0','1'],true))throw new InvalidArgumentException('Invalid sale flag.');
+            if(!$nonempty&&$row['poseban_oblik_prodaje']==='0')continue;
+            $row['poseban_oblik_prodaje']=$row['poseban_oblik_prodaje']==='1';
+            $rows[]=$row;
+        }
+        $form['rows']=$rows;
+        return self::publication(json_encode($form,JSON_THROW_ON_ERROR));
+    }
     public static function publication(string $json):array {
         if(strlen($json)>1000000||$json==='')throw new InvalidArgumentException('Invalid publication size.');
         $data=json_decode($json,true,16,JSON_THROW_ON_ERROR);

@@ -150,12 +150,21 @@ def main():
                 [json.dumps(publication,ensure_ascii=False)])
             eventually(lambda:"Objavljena je verzija" in body() or "Cjenik je već objavljen" in body())
             assert "UI_FIXTURE" in body()
+            script("""const f=document.querySelector('#editor-USLUGE'); f.closest('details').open=true;
+                for(const [name,value] of Object.entries(arguments[0]))f.elements.namedItem(name).value=value;
+                f.requestSubmit();""",[{"editor[site]":"VISUAL_FIXTURE","editor[identifier]":"12345678903",
+                "editor[location]":"TEST Zagreb","editor[rows][0][naziv]":"Vizualna usluga",
+                "editor[rows][0][maloprodajna_cijena]":"14.50","editor[rows][0][bazna_cijena]":"11.00"}])
+            eventually(lambda:"VISUAL_FIXTURE" in body() and ("Objavljena je verzija" in body() or "Cjenik je već objavljen" in body()))
+            script("document.querySelector('#editor-USLUGE').closest('details').open=true;")
             capture("admin","01-cjenici.png")
             command("POST","/goog/cdp/execute",{"cmd":"Network.setExtraHTTPHeaders","params":{"headers":{}}})
             page("/");eventually(lambda:"Javni cjenici i arhiva" in body() and "UI_FIXTURE" in body())
             capture("web","01-pocetna.png")
             csv=tls.open(base+"/api.php?action=download&site=UI_FIXTURE&kind=USLUGE&format=csv",timeout=10).read()
             assert b"12.50;NE;10.00" in csv
+            visual=tls.open(base+"/api.php?action=download&site=VISUAL_FIXTURE&kind=USLUGE&format=csv",timeout=10).read()
+            assert b"14.50;NE;11.00" in visual
             print("Actual Chromium public/admin captures; unauthorized access, CSRF, publication and download passed.")
         finally:
             if session:

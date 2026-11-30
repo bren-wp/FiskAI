@@ -66,5 +66,33 @@ class WatchTests(unittest.TestCase):
         opener.open.assert_called_once()
 
 
+    def test_cellar_identity_and_redirect_restrictions(self):
+        spec = watch["CELLAR"]["eu-vida-regulation"]
+        body = ('<html><body>Council Regulation (EU) 2025/517 '
+                '<a href="http://data.europa.eu/eli/reg/2025/517/oj">ELI</a>'
+                + ' Official text. '*200 + '</body></html>').encode()
+        watch["validate_cellar_document"](body, spec)
+        with self.assertRaises(ValueError):
+            watch["validate_cellar_document"](body.replace(b'2025/517', b'2025/518'), spec)
+        self.assertFalse(watch["cellar_url_allowed"]("https://example.test/resource/celex/32025R0517",spec[0]))
+        self.assertFalse(watch["cellar_url_allowed"]("http://publications.europa.eu/resource/celex/32025R0517",spec[0]))
+        self.assertFalse(watch["cellar_url_allowed"]("https://publications.europa.eu/resource/celex/32025R0518",spec[0]))
+        self.assertTrue(watch["cellar_url_allowed"]("https://publications.europa.eu/resource/celex/32025R0517",spec[0]))
+
+    def test_cellar_only_after_repeated_transient_failure(self):
+        name = "eu-vida-regulation"
+        url = watch["SOURCES"][name]
+        opener = Mock()
+        opener.open.side_effect = [self.response(202,url),self.response(202,url)]
+        fallback = Mock(return_value={"url":"official-fallback","sha256":"a"})
+        result = watch["observe"](opener,{name:url},Mock(),fallback)
+        fallback.assert_called_once_with(name)
+        self.assertEqual(result[name]["sha256"],"a")
+        opener.open.side_effect = [self.response(202,url),self.response(202,url)]
+        fallback.side_effect = ValueError("unverified")
+        with self.assertRaisesRegex(ValueError,"Cellar"):
+            watch["observe"](opener,{name:url},Mock(),fallback)
+
+
 if __name__ == "__main__":
     unittest.main()
