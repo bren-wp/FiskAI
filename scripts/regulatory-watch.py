@@ -5,6 +5,9 @@ import hashlib
 import json
 import pathlib
 import ssl
+import sys
+import time
+import urllib.error
 import urllib.request
 
 SOURCES = {
@@ -39,20 +42,75 @@ def compare(observed, baseline):
                   if observed.get(name) != baseline.get(name))
 
 
-def observe():
-    opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}), NoRedirect(),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+class RetryableResponse(ValueError):
+    pass
+
+
+def read_source(opener, url):
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "FiskAI regulatory review/1.0", "Accept-Encoding": "identity"})
+    with opener.open(req, timeout=12) as response:
+        if response.geturl() != url:
+            raise ValueError("Unexpected final URL; manual source review required")
+        if response.status in (202, 429, 500, 502, 503, 504):
+            raise RetryableResponse(f"HTTP {response.status}")
+        if response.status != 200:
+            raise ValueError(f"Unexpected HTTP {response.status}")
+        data = response.read(LIMIT + 1)
+        if not data or len(data) > LIMIT:
+            raise ValueError("Unexpected source size")
+        # A challenge page is not a legal document, even with HTTP 200.
+        lower = data[:262144].lower()
+        if (b"verify that you're not a robot" in lower
+                or b"verify that you are not a robot" in lower
+                or b"awswafcaptcha" in lower
+                or b"awswafchallenge" in lower):
+            raise RetryableResponse("Anti-bot challenge instead of source document")
+        return {"url": url, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def observe(opener=None, sources=None, sleep=time.sleep):
+    if opener is None:
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), NoRedirect(),
+            urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    if sources is None:
+        sources = SOURCES
     result = {}
-    for name, url in SOURCES.items():
-        req = urllib.request.Request(url, headers={"User-Agent": "FiskAI regulatory review/1.0", "Accept-Encoding": "identity"})
-        with opener.open(req, timeout=30) as response:
-            if response.status != 200 or response.geturl() != url:
-                raise ValueError("Unexpected source response")
-            data = response.read(LIMIT + 1)
-            if not data or len(data) > LIMIT:
-                raise ValueError("Unexpected source size")
-            result[name] = {"url": url, "sha256": hashlib.sha256(data).hexdigest()}
+    failures = []
+    for name, url in sources.items():
+        for attempt in range(2):
+            retry = False
+            try:
+                result[name] = read_source(opener, url)
+                print(f"Observed {name}", flush=True)
+                break
+            except urllib.error.HTTPError as error:
+                message = f"HTTP {error.code}"
+                retry = error.code in (429, 500, 502, 503, 504)
+                error.close()
+            except RetryableResponse as error:
+                message = str(error)
+                retry = True
+            except urllib.error.URLError as error:
+                # Do not retry certificate validation failures or bypass TLS.
+                message = type(error.reason).__name__
+                retry = isinstance(error.reason, TimeoutError)
+            except TimeoutError:
+                message = "TimeoutError"
+                retry = True
+            except (ValueError, OSError) as error:
+                message = str(error) if isinstance(error, ValueError) else type(error).__name__
+            if retry and attempt == 0:
+                print(f"{name}: {message}; retrying once", file=sys.stderr, flush=True)
+                sleep(2)
+                continue
+            failures.append(f"{name}: {message}")
+            print(f"{name}: {message}", file=sys.stderr, flush=True)
+            break
+    if failures:
+        # Never publish a partial observation as the next successful baseline.
+        raise ValueError("SOURCE_OBSERVATION_FAILED: " + "; ".join(failures))
     return result
 
 
