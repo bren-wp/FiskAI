@@ -59,6 +59,18 @@ class ReleaseGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "UPGRADE.md"):
             gate.validate(self.root)
 
+    def test_missing_audit_evidence(self):
+        for name in ("FiskAI-build.cdx.json","FiskAI-security-audit.json","FiskAI-test-report.json"):
+            with self.subTest(name=name):
+                path=self.root/name
+                old=path.read_bytes()
+                path.unlink()
+                self.manifest()
+                with self.assertRaisesRegex(ValueError,name):
+                    gate.validate(self.root)
+                path.write_bytes(old)
+                self.manifest()
+
     def test_missing_manifest(self):
         self.branding(missing="01")
         self.manifest()

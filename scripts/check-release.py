@@ -12,6 +12,9 @@ REQUIRED = {
     "FiskAI-web.zip", "FiskAI-server.zip", "FiskAI-brending.zip",
     "FiskAI-database.zip", "FiskAI-screenshots.zip", "FiskAI-android.cdx.json", "FiskAI-room-schema.json",
     "INSTALLATION.md", "UPGRADE.md", "CHANGELOG.md", "THIRD_PARTY.md",
+    "FiskAI-runtime-osv.json", "FiskAI-build.cdx.json", "FiskAI-server-dependencies-mysql.json",
+    "FiskAI-server-dependencies-mariadb.json", "FiskAI-test-report.json", "FiskAI-security-audit.json",
+    "FiskAI-legal-compliance.md",
 }
 
 def digest(path):

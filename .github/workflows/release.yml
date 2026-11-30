@@ -52,6 +52,7 @@ jobs:
             echo "Expected unsigned AAB"; exit 1
           fi
           gradle --no-configuration-cache -I scripts/runtime-sbom.init.gradle :app:fiskaiRuntimeSbom
+          gradle --no-configuration-cache -I scripts/build-sbom.init.gradle :app:fiskaiBuildSbom
           python3 scripts/test-audit-runtime-dependencies.py
           python3 scripts/audit-runtime-dependencies.py dist/FiskAI-android.cdx.json dist/FiskAI-runtime-osv.json
           python3 scripts/check-room-schema.py app/build/room-schemas
@@ -94,6 +95,14 @@ jobs:
         with:
           name: FiskAI-real-web-admin
           path: capture
+      - uses: actions/download-artifact@v8
+        with:
+          name: FiskAI-server-dependencies-mysql
+          path: inventory/mysql
+      - uses: actions/download-artifact@v8
+        with:
+          name: FiskAI-server-dependencies-mariadb
+          path: inventory/mariadb
       - name: Verify and assemble candidate
         run: |
           set -euo pipefail
@@ -101,6 +110,9 @@ jobs:
           test -s capture/web/01-pocetna.png
           test -s capture/admin/01-cjenici.png
           (cd capture && zip -qr ../dist/FiskAI-screenshots.zip . -i '*.png')
+          cp inventory/mysql/FiskAI-server-dependencies.json dist/FiskAI-server-dependencies-mysql.json
+          cp inventory/mariadb/FiskAI-server-dependencies.json dist/FiskAI-server-dependencies-mariadb.json
+          python3 scripts/release-evidence.py dist
           (cd dist && unzip -tq FiskAI-screenshots.zip && sha256sum *.apk *.aab *.zip *.md *.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:

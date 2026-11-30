@@ -96,6 +96,13 @@ jobs:
           if xmlsec1 --verify --trusted-pem "$dir/cert.pem" --pubkey-cert-pem "$dir/cert.pem" --id-attr:Id RacunZahtjev "$dir/tampered.xml"; then
             echo "Modified XML unexpectedly verified"; exit 1
           fi
+      - name: Inventory actual server dependencies
+        run: php server/bin/ci-server-inventory.php > FiskAI-server-dependencies.json
+      - uses: actions/upload-artifact@v6
+        with:
+          name: FiskAI-server-dependencies-${{ matrix.database == 'mysql:8.4' && 'mysql' || 'mariadb' }}
+          path: FiskAI-server-dependencies.json
+          if-no-files-found: error
       - name: Capture actual web and administration in Chromium
         if: matrix.database == 'mysql:8.4'
         run: python3 scripts/capture-web-admin.py
