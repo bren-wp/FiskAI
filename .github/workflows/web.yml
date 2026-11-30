@@ -59,6 +59,8 @@ jobs:
       - run: php server/tests/FiscalEventOutboxTest.php
       - run: php server/tests/DemoSyncTest.php
       - run: php server/tests/DemoDeviceProofTest.php
+      - run: php server/tests/EducDoubleEntryTest.php
+      - run: php server/tests/AccountingClosureStateTest.php
       - run: php server/tests/ServerRecoveryTest.php
       - run: php server/tests/EducExternalCheckpointTest.php
       - run: php server/tests/EducInvoiceMathTest.php

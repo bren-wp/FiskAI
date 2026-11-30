@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/../src/SchemaMigrator.php';
 require_once __DIR__.'/../src/ServerRecovery.php';
+require_once __DIR__.'/../src/EducDoubleEntry.php';
 require_once __DIR__.'/../src/EducBusinessLedger.php';
 require_once __DIR__.'/../src/DemoSync.php';
 require_once __DIR__.'/../src/PriceLists.php';
@@ -16,7 +17,7 @@ $admin=db();$dsn=getenv('FISKAI_DB_DSN');
 if(!str_contains($dsn,'dbname=fiskai_test;'))throw new RuntimeException('CI database required.');
 $names=[];$connections=[];
 try{
-    for($i=0;$i<2;$i++){
+    for($i=0;$i<3;$i++){
         $name='fiskai_recovery_test_'.bin2hex(random_bytes(6));
         $admin->exec('CREATE DATABASE `'.$name.'` CHARACTER SET utf8mb4');$names[]=$name;
         $conn=new PDO(str_replace('dbname=fiskai_test;','dbname='.$name.';',$dsn),getenv('FISKAI_DB_USER'),getenv('FISKAI_DB_PASSWORD'),
@@ -24,7 +25,7 @@ try{
         $conn->exec("SET time_zone='+00:00'");
         SchemaMigrator::apply($conn,__DIR__.'/../database');$connections[]=$conn;
     }
-    [$source,$target]=$connections;
+    [$source,$target,$legacyTarget]=$connections;
     $subject='b1000000-0000-4000-8000-000000000001';$document='b2000000-0000-4000-8000-000000000001';
     $message='b3000000-0000-4000-8000-000000000001';$storageKey=random_bytes(32);$archiveKey=random_bytes(32);
     $ledger=new EducBusinessLedger($source);$ledger->provision($subject,'12345678903','server-fixture');
@@ -58,6 +59,21 @@ try{
         $source->commit();
     }catch(Throwable $e){if($source->inTransaction())$source->rollBack();throw $e;}
     recoveryCheck((new F2EducIntake($source,$f2key))->read($subject,$f2id)===$evidence);
+    $journal=(new EducDoubleEntry($source))->period($subject,'2026-11-01','2026-11-30',$storageKey);
+    recoveryCheck($journal['debitCents']===1250&&$journal['creditCents']===1250&&count($journal['journal'])===1);
+    $general=new EducGeneralLedger($source);
+    $state=$general->closeThrough($subject,'2026-11-30',$storageKey);
+    $closed=['documentId'=>'b2000000-0000-4000-8000-000000000002','messageId'=>'b3000000-0000-4000-8000-000000000002',
+        'issuedAt'=>'28.11.2026 09:00:00','number'=>'2','premise'=>'PP1','register'=>'1','operatorOib'=>'00000000001','netCents'=>1000,'rate'=>25,'payment'=>'G'];
+    recoveryReject(DomainException::class,fn()=>$ledger->append($subject,$closed,$storageKey));
+    recoveryCheck($general->read($subject,$storageKey)===$state&&$ledger->checkpoint($subject,$storageKey)['position']===1);
+    recoveryReject(DomainException::class,fn()=>$general->closeThrough($subject,'2026-11-29',$storageKey));
+    $source->beginTransaction();
+    try{
+        $source->exec("UPDATE educ_general_ledger SET sealed_state=REPEAT('x',40)");
+        $rows=$ledger->verifySubject($subject,$storageKey);
+        recoveryReject(RuntimeException::class,fn()=>$general->checked($subject,$rows,$storageKey));
+    }finally{$source->rollBack();}
     $archive=(new ServerRecovery($source))->export($archiveKey);
     $restore=new ServerRecovery($target);
     putenv('FISKAI_SERVER_RECOVERY_MODE=0');
@@ -68,8 +84,21 @@ try{
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($bad,$archiveKey));
     recoveryReject(InvalidArgumentException::class,fn()=>$restore->restore($archive,random_bytes(32)));
     $counts=$restore->restore($archive,$archiveKey);
-    recoveryCheck(count($counts)===22&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
+    recoveryCheck(count($counts)===23&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
     recoveryCheck((new EducBusinessLedger($target))->read($subject,$document,$storageKey)===$entry);
+    recoveryCheck((new EducDoubleEntry($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$journal);
+    recoveryCheck($counts['educ_general_ledger']===1&&(new EducGeneralLedger($target))->read($subject,$storageKey)===$state);
+    recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($target))->closeThrough($subject,'2026-12-31',$storageKey));
+    // Construct an authenticated fixture with the exact legacy table/manifest shape.
+    $magic="FISKAI-SERVER-RECOVERY-V1\0";$off=strlen($magic);
+    $legacy=json_decode(openssl_decrypt(substr($archive,$off+28),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,substr($archive,$off,12),substr($archive,$off+12,16),$magic),true,32,JSON_THROW_ON_ERROR);
+    unset($legacy['migrations']['014_educ_general_ledger.sql'],$legacy['columns']['educ_general_ledger'],$legacy['tables']['educ_general_ledger']);
+    $nonce=random_bytes(12);$tag='';
+    $cipher=openssl_encrypt(json_encode($legacy,JSON_THROW_ON_ERROR),'aes-256-gcm',$archiveKey,OPENSSL_RAW_DATA,$nonce,$tag,$magic,16);
+    $legacyCounts=(new ServerRecovery($legacyTarget))->restore($magic.$nonce.$tag.$cipher,$archiveKey);
+    recoveryCheck($legacyCounts['educ_general_ledger']===0&&(new EducBusinessLedger($legacyTarget))->read($subject,$document,$storageKey)===$entry);
+    recoveryCheck((new EducDoubleEntry($legacyTarget))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$journal);
+    recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($legacyTarget))->initializeLegacy($subject,$storageKey));
     recoveryCheck($counts['legal_decision_ledger']===1&&$counts['f2_educ_intake']===1);
     recoveryCheck((new LegalDecisionLedger($target,$f2key))->read($subject,$f2id)===$snapshot);
     $intake=new F2EducIntake($target,$f2key);
