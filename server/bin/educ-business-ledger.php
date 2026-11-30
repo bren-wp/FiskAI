@@ -24,6 +24,11 @@ try{
         if($public===false||$statement===false||$signature===false)throw new RuntimeException('Import material unavailable.');
         $result=$service->mergeSigned($argv[2],$statement,$signature,$public,$pin,RecoveryKeyFile::read('FISKAI_CIS_STORAGE_KEY_FILE'));
         echo json_encode(['status'=>$result['status'],'count'=>count($result['documents']),'checkpoint'=>$result['checkpoint']],JSON_THROW_ON_ERROR).PHP_EOL;
+    }elseif($argc===3&&$argv[1]==='persistent-vat'){
+        echo json_encode((new EducPersistentVat(db()))->read($argv[2],RecoveryKeyFile::read('FISKAI_CIS_STORAGE_KEY_FILE')),JSON_THROW_ON_ERROR).PHP_EOL;
+    }elseif($argc===3&&$argv[1]==='initialize-vat'){
+        if(getenv('FISKAI_EDUC_LEDGER_INIT_SUBJECT')!==$argv[2])throw new LogicException('Explicit VAT initialization authorization required.');
+        echo json_encode((new EducGeneralLedger(db()))->initializeVat($argv[2],RecoveryKeyFile::read('FISKAI_CIS_STORAGE_KEY_FILE')),JSON_THROW_ON_ERROR).PHP_EOL;
     }elseif($argc===3&&$argv[1]==='general-ledger'){
         echo json_encode((new EducGeneralLedger(db()))->read($argv[2],RecoveryKeyFile::read('FISKAI_CIS_STORAGE_KEY_FILE')),JSON_THROW_ON_ERROR).PHP_EOL;
     }elseif($argc===3&&$argv[1]==='initialize-legacy-ledger'){
@@ -58,5 +63,5 @@ try{
         $key=RecoveryKeyFile::read('FISKAI_CIS_STORAGE_KEY_FILE');
         $entry=$argv[1]==='issue'?$service->issue($argv[2],$input,$key):$service->append($argv[2],$input,$key);
         echo json_encode(['documentId'=>$entry['document']['documentId'],'number'=>$entry['document']['number'],'digest'=>$entry['digest'],'status'=>'EDUC_RECORDED'],JSON_THROW_ON_ERROR).PHP_EOL;
-    }else throw new InvalidArgumentException('Usage: provision SUBJECT_UUID OIB KEY_ID | append|issue SUBJECT_UUID DOCUMENT_JSON | checkpoint|history SUBJECT_UUID | accounting-preview|double-entry-preview|vat-evidence SUBJECT_UUID FROM UNTIL | general-ledger|initialize-legacy-ledger SUBJECT_UUID | close-accounting-through SUBJECT_UUID DATE | provision-closure|closure-history|reconcile-closure SUBJECT_UUID | merge SUBJECT_UUID STATEMENT_JSON SIGNATURE_DER');
+    }else throw new InvalidArgumentException('Usage: provision SUBJECT_UUID OIB KEY_ID | append|issue SUBJECT_UUID DOCUMENT_JSON | checkpoint|history SUBJECT_UUID | accounting-preview|double-entry-preview|vat-evidence SUBJECT_UUID FROM UNTIL | general-ledger|initialize-legacy-ledger|persistent-vat|initialize-vat SUBJECT_UUID | close-accounting-through SUBJECT_UUID DATE | provision-closure|closure-history|reconcile-closure SUBJECT_UUID | merge SUBJECT_UUID STATEMENT_JSON SIGNATURE_DER');
 }catch(Throwable $e){fwrite(STDERR,"EDUC ledger operation failed: ".get_class($e).".\n");exit(1);}
