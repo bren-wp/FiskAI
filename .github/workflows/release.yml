@@ -41,7 +41,18 @@ jobs:
           set -euo pipefail
           python3 scripts/test-check-release.py
           grep -E 'versionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts
-          gradle --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDemo :app:bundleRelease
+          # Retry only the known transient Compose plugin resolution failure, not test or compiler failures.
+          for attempt in 1 2 3; do
+            log="$(mktemp)"
+            if gradle --stacktrace :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDemo :app:bundleRelease 2>&1 | tee "$log"; then
+              rm -f "$log"; break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Fq "Plugin [id: 'org.jetbrains.kotlin.plugin.compose'" "$log" || ! grep -Fq "could not resolve plugin artifact" "$log"; then
+              rm -f "$log"; exit 1
+            fi
+            rm -f "$log"
+            sleep "$((attempt * 15))"
+          done
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/FiskAI.apk
           cp app/build/outputs/apk/demo/app-demo.apk dist/demo.apk

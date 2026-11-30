@@ -61,3 +61,7 @@ Prije pokretanja migracije izradite šifriranu kopiju i provjerite obnovu. Migra
 ## CAMT.053 uvoz
 
 Koristi postojeću šifriranu bankovnu evidenciju i ne mijenja Room shemu. Identitet koristi OIB, IBAN i AcctSvcrRef. Za CSV i CAMT koristite isti stabilni identifikator; različiti identifikatori za istu stavku nisu automatski prepoznati. Različiti sadržaj istog identiteta odbija cijeli uvoz. Ograničeni profil 001.08 nije potpuna ISO validacija ili potvrda pojedine banke; grupirane stavke, storna, neknjižene stavke i druge valute nisu podržane. Uvoz nije automatsko knjiženje ni fiskalizacija.
+
+## DEMO POS
+
+Ne mijenja SQL/Room shemu. Nova snimka sadrži opcionalni posStock popis, a događaji koriste determinističke identitete iz dokumenta i proizvoda. Izvoz i obnova provjeravaju povezane događaje. Ne koristiti stvarne podatke; nije potvrda naplate niti fiskalizacije.

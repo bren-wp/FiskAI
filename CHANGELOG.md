@@ -1,6 +1,8 @@
 # Promjene
 
 ## 0.1.1 — razvojni preview (versionCode 18)
+- DEMO POS zaključenje: lokalna snimka, outbox i skladišni izlazi u jednoj SQLite transakciji; idempotentan identitet, rollback kod nedovoljnih zaliha i provjera povezanosti pri backupu/restoreu. Nije naplata ili fiskalizacija.
+- Ograničeni retry Gradle dohvaćanja Compose plugina samo kod prepoznatog problema rezolucije; ostali padovi ostaju blokirajući.
 - Ograničeni CAMT.053.001.08 XML uvoz knjiženih EUR stavaka, zajednička deduplikacija s CSV-om po bankovnoj referenci, odbijanje storna i grupiranih stavaka, ručna potvrda primitka.
 - Regresijski testovi CAMT uvoza i konflikata identiteta.
 - Radno web računovodstvo: ručni kontni plan, uravnotežene temeljnice, dnevnik knjiženja, promet konta, lokalno zaključavanje razdoblja i izolacija OIB-a.

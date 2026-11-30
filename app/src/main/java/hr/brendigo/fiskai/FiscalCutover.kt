@@ -84,7 +84,50 @@ internal object FiscalCutover {
             }
         }
         require(seen==last && used==queues.keys().asSequence().toSet())
+        verifyPosLinks(context,db,sql)
         sql.execSQL("INSERT OR IGNORE INTO fiscal_cutover(id) VALUES(1)")
+    }
+    /** Cross-check POS stock effects after canonical document restoration and before export. */
+    internal fun verifyPosLinks(context:Context,db:RecordDatabase,sql:SQLiteDatabase) {
+        val receipts=SecureRecords(context,"fiskai_demo_receipts",db)
+        val stock=SecureRecords(context,"fiskai_stock",db)
+        val expected=mutableSetOf<String>()
+        sql.rawQuery("SELECT id,created,payload FROM fiscal_document",null).use{c->
+            var n=0
+            while(c.moveToNext()){
+                require(++n<=20000)
+                val document=c.getString(0);val time=c.getLong(1)
+                val p=JSONObject(receipts.openSnapshot(document,c.getString(2)))
+                if(!p.has("posStock"))continue
+                val lines=p.getJSONArray("posStock");require(lines.length()<=100)
+                for(i in 0 until lines.length()){
+                    val row=lines.getJSONObject(i)
+                    require(row.keys().asSequence().toSet()==setOf("productId","quantity"))
+                    val product=row.getString("productId");require(java.util.UUID.fromString(product).toString()==product)
+                    val quantity=row.get("quantity");require(quantity is Int||quantity is Long)
+                    val q=(quantity as Number).toLong();require(q>0)
+                    val id=Inventory.posEventId(document,product);require(expected.add(id))
+                    sql.rawQuery("SELECT product_id,delta,created,payload FROM stock_event WHERE id=?",arrayOf(id)).use{r->
+                        require(r.moveToFirst()&&r.getString(0)==product&&r.getLong(1)==-q&&r.getLong(2)==time)
+                        val evidence=JSONObject(stock.openSnapshot(id,r.getString(3)))
+                        require(evidence.getString("reason")=="DEMO POS "+document)
+                    }
+                }
+            }
+        }
+        // Only identify reserved POS events by their deterministic ID, not arbitrary legacy reason text.
+        sql.rawQuery("SELECT id,product_id,payload FROM stock_event",null).use{c->
+            var n=0
+            while(c.moveToNext()){
+                require(++n<=20000)
+                val id=c.getString(0);val reason=JSONObject(stock.openSnapshot(id,c.getString(2))).getString("reason")
+                if(reason.startsWith("DEMO POS ")){
+                    val doc=reason.removePrefix("DEMO POS ")
+                    if(runCatching{java.util.UUID.fromString(doc).toString()==doc}.getOrDefault(false)&&id==Inventory.posEventId(doc,c.getString(1)))
+                        require(id in expected){"Orphaned POS stock movement"}
+                }
+            }
+        }
     }
     private fun queueValues(id:String,q:JSONObject?,created:Long):ContentValues {
         if(q!=null)require(q.keys().asSequence().toSet()==setOf("state","created","updated","claimToken","reason"))
@@ -127,6 +170,7 @@ internal object FiscalCutover {
         for((scope,n) in seq)sequences.put(JSONObject().put("year",scope.year).put("premise",scope.premise).put("register_no",scope.register).put("last_no",n))
         journals.put("demo_receipt",receipts).put("demo_sequence",sequences)
         LedgerBackup(context,db).validate(journals)
+        verifyPosLinks(context,db,sql)
         return queues
     }
 }
