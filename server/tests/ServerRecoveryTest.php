@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/../src/SchemaMigrator.php';
 require_once __DIR__.'/../src/ServerRecovery.php';
 require_once __DIR__.'/../src/EducDoubleEntry.php';
+require_once __DIR__.'/../src/EducVatJournal.php';
 require_once __DIR__.'/../src/EducBusinessLedger.php';
 require_once __DIR__.'/../src/DemoSync.php';
 require_once __DIR__.'/../src/PriceLists.php';
@@ -59,6 +60,8 @@ try{
         $source->commit();
     }catch(Throwable $e){if($source->inTransaction())$source->rollBack();throw $e;}
     recoveryCheck((new F2EducIntake($source,$f2key))->read($subject,$f2id)===$evidence);
+    $vat=(new EducVatJournal($source))->period($subject,'2026-11-01','2026-11-30',$storageKey);
+    recoveryCheck($vat['taxCents']===250&&$vat['netCents']===1000);
     $journal=(new EducDoubleEntry($source))->period($subject,'2026-11-01','2026-11-30',$storageKey);
     recoveryCheck($journal['debitCents']===1250&&$journal['creditCents']===1250&&count($journal['journal'])===1);
     $private=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_EC,'curve_name'=>'prime256v1']);
@@ -104,6 +107,7 @@ try{
     $counts=$restore->restore($archive,$archiveKey);
     recoveryCheck(count($counts)===24&&$counts['educ_accounting_closure_state']===1&&$counts['educ_business_document']===1&&$counts['price_lists']===1);
     recoveryCheck((new EducBusinessLedger($target))->read($subject,$document,$storageKey)===$entry);
+    recoveryCheck((new EducVatJournal($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$vat);
     recoveryCheck((new EducDoubleEntry($target))->period($subject,'2026-11-01','2026-11-30',$storageKey)===$journal);
     recoveryCheck($counts['educ_general_ledger']===1&&(new EducGeneralLedger($target))->read($subject,$storageKey)===$state);
     recoveryReject(DomainException::class,fn()=>(new EducGeneralLedger($target))->closeThrough($subject,'2026-12-31',$storageKey));

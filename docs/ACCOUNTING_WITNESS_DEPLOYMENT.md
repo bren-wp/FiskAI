@@ -1,0 +1,13 @@
+# Neovisni računovodstveni witness (EDUC)
+
+Servis se instalira na zaseban Linux poslužitelj, pod posebnim korisnikom. Privatni ECDSA P-256 ključ, SQLite baza i TLS privatni ključ ne smiju biti na FiskAI aplikacijskom poslužitelju ili u njegovim sigurnosnim kopijama.
+
+1. Na neovisnom poslužitelju, uz `umask 077`, pripremiti zaseban P-256 potpisni ključ, TLS certifikat i 32-bajtni slučajni pristupni token. Koristiti vlasničke dozvole 0600. Ključeve i token ne pohranjivati u Git.
+2. Inicijalizirati novu bazu: `python3 scripts/accounting-closure-witness.py /var/lib/fiskai-witness/closure.db /var/lib/fiskai-witness/sign.pem init`. Izlaz je SHA-256 pin javnog potpisnog ključa.
+3. Neovisni operater provjerava i uvozi genesis povijest konkretnog poslovnog subjekta: `python3 scripts/accounting-closure-witness.py DATABASE SIGNING_KEY record HISTORY_JSON`. Genesis ima protokol FISKAI-ACCOUNTING-CLOSURE-HISTORY-V1, subject UUID i heads s jednim nul-digestom. Ne koristiti genesis za subjekte s prethodnim zaključavanjima.
+4. Pokrenuti `accounting-closure-witness-https.py` s argumentima --database, --key, --subject, --token-file, --tls-cert, --tls-key, --bind i --port. Ograničiti mrežni pristup na aplikacijski host. Jedna instanca služi jednom subjektu. HTTPS endpoint je /v1/latest.
+5. Na aplikacijskom hostu konfigurirati FISKAI_ACCOUNTING_WITNESS_URL, FISKAI_ACCOUNTING_ANCHOR_PUBLIC_KEY, FISKAI_ACCOUNTING_ANCHOR_PUBLIC_KEY_SHA256, FISKAI_ACCOUNTING_WITNESS_TLS_SPKI, FISKAI_ACCOUNTING_WITNESS_CA, FISKAI_ACCOUNTING_WITNESS_CA_SHA256, FISKAI_ACCOUNTING_WITNESS_TOKEN_FILE. SPKI je sha256// + base64 SHA-256 DER javnog TLS ključa. Postaviti FISKAI_ACCOUNTING_WITNESS_REQUIRED=1 nakon kontrolirane inicijalizacije.
+6. Inicijalizirati glavnu knjigu i closure zapis za autorizirani subjekt, zatim provjeriti svježi checkpoint. Zaključavanje stvara pending zapis; autorizirani operater izvozi closure-history, neovisno provjerava i uvozi povijest na witness, a aplikacijski operater izvršava reconcile-closure. Ponovljeni identični import je idempotentan. Nikada ne zaobilaziti nedostupni witness ili karantenu.
+7. Pri oporavku ne vraćati witness bazu iz aplikacijskog backupa. Ne uklanjati karantenu bez neovisne provjere fiskalnog i računovodstvenog checkpointa.
+
+Ovo je tehnički EDUC protokol. Ne potvrđuje zakonsko potpisivanje glavne knjige. Neovisno upravljanje ključevima, otpornost samog witness hosta na rollback, servisni nadzor, disaster recovery witness baze i provjera stvarnog deploymenta ostaju zasebni operativni kriteriji. HTTPS poslužitelj namijenjen je ograničenoj mrežnoj zoni; ne izlagati ga javno bez dodatnih mrežnih kontrola.

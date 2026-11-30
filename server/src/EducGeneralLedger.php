@@ -70,7 +70,7 @@ final class EducGeneralLedger {
     public function beforePosting(string $subject,array $rows,string $key):?array {
         $state=$this->checked($subject,$rows,$key,$rows===[]);
         $store=new AccountingClosureStore($this->db);
-        if($store->exists($subject)||($state['closedThrough']??null)!==null||getenv('FISKAI_ACCOUNTING_WITNESS_REQUIRED')==='1'){
+        if($store->exists($subject)||($state['closedThrough']??null)!==null||getenv('FISKAI_ACCOUNTING_WITNESS_REQUIRED')==='1'||getenv('FISKAI_ACCOUNTING_WITNESS_URL')!==false){
             $store->assertPostingAllowed($subject,$key,$state['closedThrough']??null,...$this->trust());
         }
         return $state;
